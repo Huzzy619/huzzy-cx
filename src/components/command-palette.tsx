@@ -1,6 +1,5 @@
 "use client";
 
-import { UserRoundCog } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
@@ -13,8 +12,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-import { navByPersona, personaLanding, personas, type Persona } from "@/lib/persona";
-import { usePersonaStore } from "@/stores/persona";
+import { navByPersona, type Persona } from "@/lib/persona";
 
 interface PaletteCommand {
   id: string;
@@ -22,12 +20,18 @@ interface PaletteCommand {
   hint: string;
   href: string;
   group: string;
-  persona?: Persona;
 }
 
-export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CommandPalette({
+  open,
+  onClose,
+  persona,
+}: {
+  open: boolean;
+  onClose: () => void;
+  persona: Persona;
+}) {
   const router = useRouter();
-  const { persona, setPersona } = usePersonaStore();
   const [query, setQuery] = useState("");
 
   const commands = useMemo<PaletteCommand[]>(() => {
@@ -40,17 +44,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         group: group.title,
       })),
     );
-    const switches: PaletteCommand[] = personas
-      .filter((meta) => meta.id !== persona)
-      .map((meta) => ({
-        id: `switch-${meta.id}`,
-        label: `Switch to ${meta.label}`,
-        hint: meta.description,
-        href: "",
-        group: "PERSONA",
-        persona: meta.id,
-      }));
-    return [...navigation, ...switches];
+    return navigation;
   }, [persona]);
 
   const filtered = useMemo(() => {
@@ -85,12 +79,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   }, [open, onClose]);
 
   function run(command: PaletteCommand) {
-    if (command.persona) {
-      setPersona(command.persona);
-      router.push(personaLanding[command.persona]);
-    } else {
-      router.push(command.href);
-    }
+    router.push(command.href);
     onClose();
   }
 
@@ -114,13 +103,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       >
         <Command shouldFilter={false} className="rounded-lg border-0 shadow-none">
           <CommandInput
-            placeholder="Search pages and personas…"
+            placeholder="Search pages…"
             value={query}
             onValueChange={setQuery}
             autoFocus
           />
           <CommandList>
-            <CommandEmpty>No matching destinations for this persona.</CommandEmpty>
+            <CommandEmpty>No matching destinations for this role.</CommandEmpty>
             {groups.map(([group, items], index) => (
               <div key={group}>
                 {index > 0 ? <CommandSeparator /> : null}
@@ -131,9 +120,6 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                       value={`${command.label} ${command.hint} ${command.id}`}
                       onSelect={() => run(command)}
                     >
-                      {command.persona ? (
-                        <UserRoundCog className="text-muted-foreground" />
-                      ) : null}
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span className="truncate font-medium">{command.label}</span>
                         <span className="text-muted-foreground truncate text-xs">
@@ -157,7 +143,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               open
             </span>
             <span className="sm:ml-auto">
-              Only destinations allowed for the active persona are listed.
+              Only destinations allowed for your role are listed.
             </span>
           </div>
         </Command>

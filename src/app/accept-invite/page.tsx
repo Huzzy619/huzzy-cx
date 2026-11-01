@@ -2,19 +2,61 @@
 
 import { ArrowRight, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AuthShell } from "@/components/auth-shell";
 import { PasswordField } from "@/components/password-field";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { ApiError, api, type InvitationPreview, type TokenResponse } from "@/lib/api";
 import { passwordValid } from "@/lib/password";
+import { roleLabel } from "@/lib/roles";
+import { useSessionStore } from "@/stores/session";
 
 export default function AcceptInvitePage() {
   const router = useRouter();
+  const completeAuthentication = useSessionStore((state) => state.completeAuthentication);
+  const [token, setToken] = useState("");
+  const [preview, setPreview] = useState<InvitationPreview | null>(null);
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const valid = passwordValid(password);
+
+  useEffect(() => {
+    const inviteToken = new URLSearchParams(window.location.search).get("token") ?? "";
+    setToken(inviteToken);
+    if (!inviteToken) {
+      setError("This invite link is missing its token.");
+      setLoading(false);
+      return;
+    }
+    api<InvitationPreview>(`/api/v1/auth/invitations/${encodeURIComponent(inviteToken)}`)
+      .then(setPreview)
+      .catch((caught) => {
+        setError(caught instanceof ApiError ? caught.message : "Invitation not found.");
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      const tokens = await api<TokenResponse>("/api/v1/auth/invitations/accept", {
+        method: "POST",
+        body: JSON.stringify({ token, password }),
+      });
+      router.push(await completeAuthentication(tokens));
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not accept the invite.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <AuthShell>
@@ -26,40 +68,46 @@ export default function AcceptInvitePage() {
           YOU&apos;VE BEEN INVITED
         </p>
         <h1 className="font-display mt-3 mb-2 text-[28px] font-semibold tracking-[-1.1px]">
-          Join Northstar Financial.
+          {preview ? `Join ${preview.organisation_name}.` : "Join your workspace."}
         </h1>
         <p className="text-muted-foreground mb-6 text-xs leading-relaxed">
-          Amaka Nwosu invited you as a <b className="text-foreground">Supervisor</b>. Set a password
-          to activate your account.
+          {preview
+            ? `${preview.full_name || preview.email} is invited as a ${roleLabel(preview.role)}. Set a password to activate the account.`
+            : loading
+              ? "Checking the invitation…"
+              : "This invitation could not be opened."}
         </p>
 
-        <div className="bg-secondary/60 mb-5 grid grid-cols-2 gap-3 rounded-xl border border-border/70 p-3">
-          <div>
-            <b className="block text-sm">Amaka Nwosu</b>
-            <small className="text-muted-foreground text-xs">Invited you</small>
-          </div>
-          <div>
-            <b className="block text-sm">Supervisor</b>
-            <small className="text-muted-foreground text-xs">Your role</small>
-          </div>
-        </div>
+        {preview ? (
+          <form onSubmit={submit}>
+            <div className="bg-secondary/60 mb-5 grid grid-cols-2 gap-3 rounded-xl border border-border/70 p-3">
+              <div>
+                <b className="block text-sm">{preview.organisation_name}</b>
+                <small className="text-muted-foreground text-xs">{preview.email}</small>
+              </div>
+              <div>
+                <b className="block text-sm">{roleLabel(preview.role)}</b>
+                <small className="text-muted-foreground text-xs">Your role</small>
+              </div>
+            </div>
 
-        <Label htmlFor="password" className="text-muted-foreground mb-1.5 text-[11.5px] font-bold">
-          Choose a password
-        </Label>
-        <PasswordField id="password" value={password} onChange={setPassword} showStrength />
-
-        <Button
-          className="mt-5 h-11 w-full"
-          size="lg"
-          disabled={!valid}
-          onClick={() => router.push("/app/setup")}
-        >
-          Accept &amp; set up workspace <ArrowRight size={16} />
-        </Button>
-        <p className="text-muted-foreground mt-4 text-center text-xs">
-          Prototype invite · no password is stored and no email is sent.
-        </p>
+            <Label htmlFor="password" className="text-muted-foreground mb-1.5 text-[11.5px] font-bold">
+              Choose a password
+            </Label>
+            <PasswordField id="password" value={password} onChange={setPassword} showStrength />
+            {error ? <p className="text-destructive mt-3 text-xs">{error}</p> : null}
+            <Button
+              className="mt-5 h-11 w-full"
+              size="lg"
+              type="submit"
+              disabled={!valid || submitting}
+            >
+              {submitting ? "Joining…" : "Accept and continue"} <ArrowRight size={16} />
+            </Button>
+          </form>
+        ) : error ? (
+          <p className="text-destructive text-xs">{error}</p>
+        ) : null}
       </Card>
     </AuthShell>
   );

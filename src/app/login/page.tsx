@@ -2,6 +2,7 @@
 
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { AuthShell } from "@/components/auth-shell";
@@ -10,9 +11,33 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
+import { ApiError, api, type TokenResponse } from "@/lib/api";
+import { useSessionStore } from "@/stores/session";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const completeAuthentication = useSessionStore((state) => state.completeAuthentication);
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      const tokens = await api<TokenResponse>("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      router.push(await completeAuthentication(tokens));
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Sign-in failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <AuthShell>
@@ -30,52 +55,56 @@ export default function LoginPage() {
           Sign in to your Kora CX workspace to continue.
         </p>
 
-        <Label htmlFor="email" className="text-muted-foreground mb-1.5 text-[11.5px] font-bold">
-          Work email
-        </Label>
-        <Input
-          id="email"
-          type="email"
-          placeholder="you@company.com"
-          className="h-11 rounded-lg text-sm"
-        />
+        <form onSubmit={submit}>
+          <Label htmlFor="email" className="text-muted-foreground mb-1.5 text-[11.5px] font-bold">
+            Work email
+          </Label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@company.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className="h-11 rounded-lg text-sm"
+            required
+          />
 
-        <Label
-          htmlFor="password"
-          className="text-muted-foreground mt-4 mb-1.5 text-[11.5px] font-bold"
-        >
-          Password
-        </Label>
-        <PasswordInput
-          id="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          placeholder="Enter your password"
-          autoComplete="current-password"
-          className="h-11 rounded-lg text-sm"
-        />
+          <Label
+            htmlFor="password"
+            className="text-muted-foreground mt-4 mb-1.5 text-[11.5px] font-bold"
+          >
+            Password
+          </Label>
+          <PasswordInput
+            id="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="Enter your password"
+            autoComplete="current-password"
+            className="h-11 rounded-lg text-sm"
+            required
+          />
 
-        <Link
-          href="/forgot-password"
-          className="text-brand mt-2.5 mb-5 ml-auto block w-fit text-xs hover:underline"
-        >
-          Forgot password?
-        </Link>
-
-        <Button asChild className="h-11 w-full" size="lg">
-          <Link href="/select-organisation">
-            Continue to workspace <ArrowRight size={16} />
+          <Link
+            href="/forgot-password"
+            className="text-brand mt-2.5 mb-5 ml-auto block w-fit text-xs hover:underline"
+          >
+            Forgot password?
           </Link>
-        </Button>
+
+          {error ? <p className="text-destructive mb-3 text-xs">{error}</p> : null}
+
+          <Button className="h-11 w-full" size="lg" type="submit" disabled={submitting}>
+            {submitting ? "Signing in…" : "Continue to workspace"} <ArrowRight size={16} />
+          </Button>
+        </form>
 
         <p className="text-muted-foreground mt-4 text-center text-xs">
           New to Kora CX?{" "}
           <Link href="/register" className="text-brand font-semibold hover:underline">
             Create an account
           </Link>
-        </p>
-        <p className="text-muted-foreground mt-3 text-center text-xs">
-          Prototype sign-in · Continue opens the illustrative workspace.
         </p>
       </Card>
     </AuthShell>

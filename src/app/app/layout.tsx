@@ -1,5 +1,10 @@
 import { ConsoleShell } from "@/components/console-shell";
+import { SessionGate } from "@/components/session-gate";
 
 export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <ConsoleShell>{children}</ConsoleShell>;
+  return (
+    <SessionGate>
+      <ConsoleShell>{children}</ConsoleShell>
+    </SessionGate>
+  );
 }

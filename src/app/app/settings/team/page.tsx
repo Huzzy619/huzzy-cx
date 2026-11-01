@@ -1,7 +1,7 @@
 "use client";
 
-import { Check, Mail, Shield, UserPlus, X } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy, Mail, Shield, UserPlus, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ActionDialog, Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
@@ -33,58 +33,80 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { rolePermissions, teamMembers as seed, type TeamMember } from "@/lib/settings-data";
-import { cn } from "@/lib/utils";
-
-const roles: TeamMember["role"][] = [
-  "Owner",
-  "Admin",
-  "Supervisor",
-  "Agent",
-  "Designer",
-  "Developer",
-];
-
-const avatarTone: Record<string, string> = {
-  peach: "bg-[#f2ddd1] text-[#875947]",
-  blue: "bg-[#dce6f3] text-[#586d8a]",
-  lavender: "bg-[#e7e0f0] text-[#6c6089]",
-  green: "bg-[#dcecdf] text-[#4f755c]",
-  yellow: "bg-[#f3e9c9] text-[#8d724c]",
-};
+import { ApiError, api, type MembershipRecord } from "@/lib/api";
+import { initialsFor, INVITE_ROLES, roleLabel } from "@/lib/roles";
+import { rolePermissions } from "@/lib/settings-data";
+import { useSessionStore } from "@/stores/session";
 
 export default function TeamPage() {
-  const [members, setMembers] = useState<TeamMember[]>(seed);
+  const role = useSessionStore((state) => state.principal?.role);
+  const canManage = role === "owner" || role === "admin";
+  const [members, setMembers] = useState<MembershipRecord[]>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<TeamMember["role"]>("Agent");
-  const [remove, setRemove] = useState<TeamMember | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [inviteRole, setInviteRole] = useState<(typeof INVITE_ROLES)[number]>("agent");
+  const [inviteLink, setInviteLink] = useState("");
+  const [remove, setRemove] = useState<MembershipRecord | null>(null);
   const [toast, setToast] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
-  function invite() {
-    setMembers((current) => [
-      ...current,
-      {
-        id: `u-${Date.now()}`,
-        name: email.split("@")[0] || "New member",
-        initials: (email[0] ?? "N").toUpperCase(),
-        color: "peach",
-        email,
-        role,
-        status: "Invited",
-        lastActive: "Pending",
-      },
-    ]);
-    setInviteOpen(false);
-    setEmail("");
-    setToast(`Invitation queued for ${email || "the new member"} in this preview.`);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setMembers(await api<MembershipRecord[]>("/api/v1/organisations/me/users"));
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not load the team.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (canManage) void load();
+    else setLoading(false);
+  }, [canManage, load]);
+
+  async function invite() {
+    setError("");
+    try {
+      const created = await api<MembershipRecord>("/api/v1/organisations/me/users/invite", {
+        method: "POST",
+        body: JSON.stringify({ email, full_name: fullName, role: inviteRole }),
+      });
+      const link = created.invitation_token
+        ? `${window.location.origin}/accept-invite?token=${created.invitation_token}`
+        : "";
+      setInviteLink(link);
+      setInviteOpen(false);
+      setEmail("");
+      setFullName("");
+      setToast(link ? "Invitation created. Copy the link — it is shown once." : "Invitation updated.");
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not invite that person.");
+    }
   }
 
-  function changeRole(id: string, nextRole: TeamMember["role"]) {
-    setMembers((current) =>
-      current.map((member) => (member.id === id ? { ...member, role: nextRole } : member)),
-    );
-    setToast("Role updated in this preview.");
+  async function suspend() {
+    if (!remove) return;
+    try {
+      await api(`/api/v1/organisations/me/users/${remove.id}/suspend`, { method: "PATCH" });
+      setToast(`${remove.full_name || remove.email} no longer has access.`);
+      setRemove(null);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not suspend that member.");
+      setRemove(null);
+    }
+  }
+
+  async function copyLink() {
+    if (!inviteLink) return;
+    await navigator.clipboard.writeText(inviteLink);
+    setToast("Invite link copied.");
   }
 
   return (
@@ -93,96 +115,107 @@ export default function TeamPage() {
         title="Team & roles"
         description="Invite colleagues and control what each role can access."
         actions={
-          <Button onClick={() => setInviteOpen(true)}>
-            <UserPlus size={14} /> Invite member
-          </Button>
+          canManage ? (
+            <Button onClick={() => setInviteOpen(true)}>
+              <UserPlus size={14} /> Invite member
+            </Button>
+          ) : null
         }
       />
       <SettingsNav />
 
-      <Card className="gap-0 overflow-hidden py-0">
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Member</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Last active</TableHead>
-                <TableHead className="w-10" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {members.map((member) => (
-                <TableRow key={member.id}>
-                  <TableCell>
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={cn(
-                          "grid size-7 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold",
-                          avatarTone[member.color],
-                        )}
-                      >
-                        {member.initials}
-                      </span>
-                      <span>
-                        <span className="block font-medium">{member.name}</span>
-                        <span className="text-muted-foreground block text-xs">{member.email}</span>
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Select
-                      value={member.role}
-                      disabled={member.role === "Owner"}
-                      onValueChange={(v) => changeRole(member.id, v as TeamMember["role"])}
-                    >
-                      <SelectTrigger
-                        className="w-[140px]"
-                        size="sm"
-                        aria-label={`Role for ${member.name}`}
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {roles.map((item) => (
-                          <SelectItem key={item} value={item}>
-                            {item}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant="outline"
-                      className={
-                        member.status === "Active"
-                          ? "border-emerald-300 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                          : "border-amber-300 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-                      }
-                    >
-                      {member.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{member.lastActive}</TableCell>
-                  <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={member.role === "Owner"}
-                      onClick={() => setRemove(member)}
-                      aria-label={`Remove ${member.name}`}
-                    >
-                      <X size={14} />
-                    </Button>
-                  </TableCell>
+      {!canManage ? (
+        <p className="text-muted-foreground text-sm">
+          Only an owner or admin can manage memberships.
+        </p>
+      ) : (
+        <Card className="gap-0 overflow-hidden py-0">
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Member</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Joined</TableHead>
+                  <TableHead className="w-10" />
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+              </TableHeader>
+              <TableBody>
+                {loading ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-muted-foreground">
+                      Loading members…
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  members.map((member) => (
+                    <TableRow key={member.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-2.5">
+                          <span className="bg-secondary text-foreground grid size-7 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold">
+                            {initialsFor(member.full_name || member.email)}
+                          </span>
+                          <span>
+                            <span className="block font-medium">
+                              {member.full_name || member.email}
+                            </span>
+                            <span className="text-muted-foreground block text-xs">{member.email}</span>
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell>{roleLabel(member.role)}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant="outline"
+                          className={
+                            member.status === "active"
+                              ? "border-emerald-300 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                              : "border-amber-300 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                          }
+                        >
+                          {member.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {member.joined_at ? new Date(member.joined_at).toLocaleDateString() : "Pending"}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={member.role === "owner" || member.status === "suspended"}
+                          onClick={() => setRemove(member)}
+                          aria-label={`Suspend ${member.full_name || member.email}`}
+                        >
+                          <X size={14} />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      {error ? <p className="text-destructive text-sm">{error}</p> : null}
+
+      {inviteLink ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Invite link</CardTitle>
+            <CardDescription>Share this once. It is not shown again.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 sm:flex-row">
+            <Input readOnly value={inviteLink} />
+            <Button type="button" variant="outline" onClick={() => void copyLink()}>
+              <Copy size={14} /> Copy
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -225,28 +258,38 @@ export default function TeamPage() {
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-1.5">
+              <Label htmlFor="invite-name">Full name</Label>
+              <Input
+                id="invite-name"
+                value={fullName}
+                onChange={(event) => setFullName(event.target.value)}
+                placeholder="Amaka Nwosu"
+              />
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="invite-email">Email address</Label>
               <Input
                 id="invite-email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@northstar.example"
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="name@company.com"
               />
             </div>
             <div className="space-y-1.5">
               <Label>Role</Label>
-              <Select value={role} onValueChange={(v) => setRole(v as TeamMember["role"])}>
+              <Select
+                value={inviteRole}
+                onValueChange={(value) => setInviteRole(value as (typeof INVITE_ROLES)[number])}
+              >
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {roles
-                    .filter((item) => item !== "Owner")
-                    .map((item) => (
-                      <SelectItem key={item} value={item}>
-                        {item}
-                      </SelectItem>
-                    ))}
+                  {INVITE_ROLES.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {roleLabel(item)}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -255,27 +298,21 @@ export default function TeamPage() {
             <Button variant="outline" onClick={() => setInviteOpen(false)}>
               Cancel
             </Button>
-            <Button disabled={!email.includes("@")} onClick={invite}>
-              Send invitation
+            <Button disabled={!email.includes("@") || !fullName.trim()} onClick={() => void invite()}>
+              Create invitation
             </Button>
           </DialogFooter>
-          <p className="text-muted-foreground text-center text-[11px]">
-            Preview only — no email is sent.
-          </p>
         </DialogContent>
       </Dialog>
 
       <ActionDialog
         open={!!remove}
         destructive
-        title={`Remove ${remove?.name}?`}
+        title={`Suspend ${remove?.full_name || remove?.email || "this member"}?`}
         description={remove?.email ?? ""}
-        consequence="They would lose access immediately and their sessions would be revoked."
-        confirmLabel="Remove member"
-        onConfirm={() => {
-          setMembers((current) => current.filter((member) => member.id !== remove?.id));
-          setToast("Member removed in this preview.");
-        }}
+        consequence="They lose access immediately and their sessions are revoked."
+        confirmLabel="Suspend member"
+        onConfirm={() => void suspend()}
         onClose={() => setRemove(null)}
       />
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
