@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowUpRight, Clock3, RefreshCw, TrendingDown, TrendingUp, Users, Waypoints } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+import { Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -15,178 +16,141 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { queueRows } from "@/lib/supervisor-data";
-import { cn } from "@/lib/utils";
+import { ApiError, tenantApi, tenantPage } from "@/lib/api";
+
+type Centre = { id: string; name: string };
+type Queue = {
+  id: string;
+  name: string;
+  routing_strategy: string;
+  is_active: boolean;
+  centre: string;
+};
 
 export default function QueuesPage() {
-  const [updated, setUpdated] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => setUpdated((value) => value + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const [rows, setRows] = useState<Queue[]>([]);
+  const [centres, setCentres] = useState<Centre[]>([]);
+  const [centreId, setCentreId] = useState("");
+  const [name, setName] = useState("");
+  const [strategy, setStrategy] = useState("round_robin");
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
 
-  const totalWaiting = queueRows.reduce((sum, row) => sum + row.waiting, 0);
-  const totalAvailable = queueRows.reduce((sum, row) => sum + row.available, 0);
-  const avgServiceLevel = Math.round(
-    queueRows.reduce((sum, row) => sum + row.serviceLevel, 0) / queueRows.length,
-  );
+  const load = useCallback(async () => {
+    const centreRows = await tenantPage<Centre>("/contact-centres");
+    setCentres(centreRows);
+    if (!centreId && centreRows[0]) setCentreId(centreRows[0].id);
+    const nested = await Promise.all(
+      centreRows.map(async (centre) => {
+        const queues = await tenantPage<Omit<Queue, "centre">>(`/contact-centres/${centre.id}/queues`);
+        return queues.map((queue) => ({ ...queue, centre: centre.name }));
+      }),
+    );
+    setRows(nested.flat());
+  }, [centreId]);
+
+  useEffect(() => {
+    load().catch(() => setError("Could not load queues."));
+  }, [load]);
+
+  async function createQueue() {
+    setError("");
+    try {
+      await tenantApi(`/contact-centres/${centreId}/queues`, {
+        method: "POST",
+        body: JSON.stringify({
+          name: name.trim(),
+          routing_strategy: strategy,
+          max_wait_seconds: 60,
+        }),
+      });
+      setName("");
+      setToast("Queue created.");
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not create the queue.");
+    }
+  }
 
   return (
     <main className="space-y-6">
-      <PageHeader
-        title="Queue health"
-        description="Live service levels across every inbound queue."
-        actions={
-          <Badge variant="outline" className="gap-1.5 font-medium">
-            <RefreshCw size={13} className="text-brand" />
-            Updated {updated}s ago
-          </Badge>
-        }
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <SummaryCard
-          icon={<Waypoints size={16} />}
-          iconClass="bg-brand/10 text-brand"
-          label="Waiting now"
-          value={String(totalWaiting).padStart(2, "0")}
-          detail="Across all queues"
-        />
-        <SummaryCard
-          icon={<Users size={16} />}
-          iconClass="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-          label="Agents available"
-          value={String(totalAvailable).padStart(2, "0")}
-          detail="Ready to take work"
-        />
-        <SummaryCard
-          icon={<Clock3 size={16} />}
-          iconClass="bg-sky-500/10 text-sky-700 dark:text-sky-400"
-          label="Avg service level"
-          value={`${avgServiceLevel}%`}
-          detail="Across queues today"
-        />
-      </div>
-
-      <Card className="gap-0 overflow-hidden py-0">
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Queue</TableHead>
-                <TableHead>Waiting</TableHead>
-                <TableHead>Available</TableHead>
-                <TableHead>Longest</TableHead>
-                <TableHead>Service level</TableHead>
-                <TableHead>Abandoned</TableHead>
-                <TableHead className="w-10" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {queueRows.map((row) => {
-                const healthy = row.serviceLevel >= row.slaTarget;
-                return (
-                  <TableRow key={row.id} className="group">
-                    <TableCell>
-                      <Link
-                        href={`/app/supervisor/queues/${row.id}`}
-                        className="block hover:text-brand"
-                      >
-                        <span className="font-medium">{row.name}</span>
-                        <span className="text-muted-foreground mt-0.5 block text-xs">
-                          {row.agentsOnCall} on call
-                        </span>
-                      </Link>
-                    </TableCell>
-                    <TableCell
-                      className={cn(
-                        "font-medium tabular-nums",
-                        row.waiting > 5 && "text-amber-600 dark:text-amber-400",
-                      )}
-                    >
-                      {row.waiting}
-                    </TableCell>
-                    <TableCell className="tabular-nums">{row.available}</TableCell>
-                    <TableCell>
-                      <span className="text-muted-foreground inline-flex items-center gap-1.5">
-                        <Clock3 size={12} /> {row.longestWait}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex min-w-[140px] items-center gap-2">
-                        <div className="bg-muted h-1.5 flex-1 overflow-hidden rounded-full">
-                          <div
-                            className={cn(
-                              "h-full rounded-full",
-                              healthy ? "bg-emerald-500" : "bg-amber-500",
-                            )}
-                            style={{ width: `${row.serviceLevel}%` }}
-                          />
-                        </div>
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-0.5 text-xs font-medium tabular-nums",
-                            healthy
-                              ? "text-emerald-700 dark:text-emerald-400"
-                              : "text-amber-700 dark:text-amber-400",
-                          )}
-                        >
-                          {row.serviceLevel}%{" "}
-                          {healthy ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="tabular-nums">{row.abandoned}</TableCell>
-                    <TableCell>
-                      <Link
-                        href={`/app/supervisor/queues/${row.id}`}
-                        className="text-muted-foreground hover:text-foreground inline-flex"
-                        aria-label={`Open ${row.name}`}
-                      >
-                        <ArrowUpRight size={14} />
-                      </Link>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+      <PageHeader title="Queues" description="Routing queues for each contact centre." />
+      <Card>
+        <CardHeader>
+          <CardTitle>New queue</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="queue-name">Name</Label>
+            <Input
+              id="queue-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Payments"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="queue-centre">Contact centre</Label>
+            <select
+              id="queue-centre"
+              className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+              value={centreId}
+              onChange={(event) => setCentreId(event.target.value)}
+            >
+              {centres.map((centre) => (
+                <option key={centre.id} value={centre.id}>
+                  {centre.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="queue-strategy">Strategy</Label>
+            <select
+              id="queue-strategy"
+              className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+              value={strategy}
+              onChange={(event) => setStrategy(event.target.value)}
+            >
+              <option value="round_robin">Round robin</option>
+              <option value="longest_idle">Longest idle</option>
+            </select>
+          </div>
+          <Button disabled={!name.trim() || !centreId} onClick={() => void createQueue()}>
+            Create queue
+          </Button>
         </CardContent>
-        <CardFooter className="text-muted-foreground border-t py-3 text-xs">
-          Illustrative real-time metrics · no live telephony feed connected.
-        </CardFooter>
       </Card>
+      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Queue</TableHead>
+            <TableHead>Centre</TableHead>
+            <TableHead>Strategy</TableHead>
+            <TableHead>Active</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={4} className="text-muted-foreground">
+                No queues yet.
+              </TableCell>
+            </TableRow>
+          ) : (
+            rows.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell>{row.name}</TableCell>
+                <TableCell>{row.centre}</TableCell>
+                <TableCell>{row.routing_strategy}</TableCell>
+                <TableCell>{row.is_active ? "Yes" : "No"}</TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+      {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
     </main>
-  );
-}
-
-function SummaryCard({
-  icon,
-  iconClass,
-  label,
-  value,
-  detail,
-}: {
-  icon: React.ReactNode;
-  iconClass: string;
-  label: string;
-  value: string;
-  detail: string;
-}) {
-  return (
-    <Card className="gap-0 py-4">
-      <CardContent className="flex items-center gap-3">
-        <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", iconClass)}>
-          {icon}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-muted-foreground text-xs font-medium">{label}</p>
-          <p className="text-xl font-semibold tracking-tight tabular-nums">{value}</p>
-        </div>
-        <p className="text-muted-foreground max-w-[7rem] text-right text-[11px] leading-snug">
-          {detail}
-        </p>
-      </CardContent>
-    </Card>
   );
 }

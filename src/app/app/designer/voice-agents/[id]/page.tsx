@@ -1,314 +1,590 @@
 "use client";
 
-import {
-  ArrowLeft,
-  AudioLines,
-  Check,
-  CircleAlert,
-  Play,
-  ShieldCheck,
-  Square,
-  Volume2,
-  Wrench,
-} from "lucide-react";
-import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { ActionDialog, Toast } from "@/components/action-dialog";
+import { Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { voiceAgents } from "@/lib/designer-data";
-import { cn } from "@/lib/utils";
+import {
+  configFromApi,
+  configToApi,
+  DEFAULT_FORM_STATE,
+  VoiceAgentConfigForm,
+  type VoiceAgentConfigFormState,
+} from "@/components/voice-agent-config-form";
+import { ApiError, tenantApi } from "@/lib/api";
 
-const voices = ["Amara · Warm", "Kwame · Calm", "Nia · Bright", "Sipho · Clear"];
-const tabs = ["Persona", "Prompt & guardrails", "Tools", "Voice preview"] as const;
+const DeskRoom = dynamic(
+  () => import("@/components/desk-room").then((mod) => mod.DeskRoom),
+  { ssr: false },
+);
 
-export default function VoiceAgentEditorPage() {
+type Agent = {
+  id: string;
+  name: string;
+  status: string;
+  active_version_id: string | null;
+  contact_centre_id?: string | null;
+  latest_version_id?: string | null;
+  latest_config?: Record<string, unknown> | null;
+};
+type Version = { id: string; config?: Record<string, unknown> };
+type StartSession = {
+  token: string;
+  room_name: string;
+  livekit_url: string;
+  voice_agent_version_id: string;
+  provider_call_id: string;
+};
+type Credits = {
+  balance: number;
+  message: string;
+  cloud_simulations: {
+    enabled: boolean;
+    org_flag: boolean;
+    platform_enabled: boolean;
+    credits_per_text_run: number;
+    credits_per_audio_run: number;
+  };
+};
+type Checklist = {
+  ready: boolean;
+  required: { key: string; ok: boolean; label: string }[];
+  warnings: { key: string; ok: boolean; label: string }[];
+};
+type ScenarioGroup = {
+  id: string;
+  name: string;
+  scenarios: { id?: string; instructions?: string; agent_expectations?: string }[];
+  is_builtin: boolean;
+};
+type CloudRun = {
+  id: string;
+  status: string;
+  mode: string;
+  credits_held: number;
+  credits_settled: boolean;
+  summary: Record<string, unknown>;
+  error: string;
+};
+
+export default function VoiceAgentDetailPage() {
   const params = useParams<{ id: string }>();
-  const base = voiceAgents.find((agent) => agent.id === params.id) ?? voiceAgents[0];
-  const [tab, setTab] = useState<(typeof tabs)[number]>("Persona");
-  const [name, setName] = useState(base.name);
-  const [tone, setTone] = useState(base.tone);
-  const [voice, setVoice] = useState(base.voice);
-  const [greeting, setGreeting] = useState(base.greeting);
-  const [prompt, setPrompt] = useState(base.systemPrompt);
-  const [guardrails, setGuardrails] = useState(base.guardrails);
-  const [tools, setTools] = useState(base.tools);
+  const [tab, setTab] = useState<"configure" | "simulation">("configure");
+  const [simMode, setSimMode] = useState<"voice" | "chat">("voice");
+  const [agent, setAgent] = useState<Agent | null>(null);
+  const [form, setForm] = useState<VoiceAgentConfigFormState>(DEFAULT_FORM_STATE);
+  const [draftVersionId, setDraftVersionId] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const [toast, setToast] = useState("");
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [session, setSession] = useState<StartSession | null>(null);
+  const [debug, setDebug] = useState<string[]>([]);
+  const [credits, setCredits] = useState<Credits | null>(null);
+  const [checklist, setChecklist] = useState<Checklist | null>(null);
+  const [chatThread, setChatThread] = useState<string | null>(null);
+  const [chatInput, setChatInput] = useState("");
+  const [chatMessages, setChatMessages] = useState<{ role: string; content: string }[]>([]);
+  const [scenarios, setScenarios] = useState<ScenarioGroup[]>([]);
+  const [cloudRun, setCloudRun] = useState<CloudRun | null>(null);
+  const [refineInstruction, setRefineInstruction] = useState("");
+
+  const apiConfig = useMemo(() => configToApi(form), [form]);
+  const agentMode = form.mode;
+  const showVoice = agentMode === "voice" || agentMode === "both";
+  const showChat = agentMode === "text" || agentMode === "both";
+
+  const loadCredits = useCallback(() => {
+    tenantApi<Credits>("/billing/credits")
+      .then(setCredits)
+      .catch(() => setCredits(null));
+  }, []);
 
   useEffect(() => {
-    if (!speaking) return;
-    const timer = window.setTimeout(() => setSpeaking(false), 3200);
-    return () => window.clearTimeout(timer);
-  }, [speaking]);
+    tenantApi<Agent>(`/voice-agents/${params.id}`)
+      .then((row) => {
+        setAgent(row);
+        if (row.latest_config) {
+          setForm(configFromApi(row.latest_config));
+        }
+        if (row.latest_version_id) {
+          setDraftVersionId(row.latest_version_id);
+        }
+      })
+      .catch(() => setError("Could not load this voice agent."));
+    loadCredits();
+  }, [params.id, loadCredits]);
 
-  function toggleTool(index: number) {
-    setTools((current) =>
-      current.map((tool, i) => (i === index ? { ...tool, enabled: !tool.enabled } : tool)),
-    );
+  useEffect(() => {
+    if (!agent) {
+      setChecklist(null);
+      return;
+    }
+    tenantApi<Checklist>(`/voice-agents/${params.id}/publish-checklist`, {
+      method: "POST",
+      body: JSON.stringify({ config: apiConfig }),
+    })
+      .then(setChecklist)
+      .catch(() => setChecklist(null));
+  }, [apiConfig, agent, params.id]);
+
+  function pushDebug(line: string) {
+    setDebug((rows) => [`${new Date().toLocaleTimeString()} · ${line}`, ...rows].slice(0, 20));
   }
+
+  async function improvePrompt() {
+    if (!refineInstruction.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await tenantApi<{ system_prompt: string; message: string }>(
+        `/voice-agents/${params.id}/refine-prompt`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            current_prompt: form.system_prompt,
+            instruction: refineInstruction,
+          }),
+        },
+      );
+      setForm((prev) => ({ ...prev, system_prompt: result.system_prompt }));
+      setToast(result.message || "Prompt suggestion applied to the draft editor.");
+      setRefineInstruction("");
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not refine prompt.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportScenarios() {
+    setBusy(true);
+    try {
+      const result = await tenantApi<{ yaml: string }>(
+        `/voice-agents/${params.id}/scenarios/export`,
+      );
+      const blob = new Blob([result.yaml], { type: "application/x-yaml" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "scenarios.yaml";
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setToast("Downloaded scenarios.yaml (Cloud CI path).");
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Export failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDraft(): Promise<string | null> {
+    setError("");
+    try {
+      const version = await tenantApi<Version>(`/voice-agents/${params.id}/versions`, {
+        method: "POST",
+        body: JSON.stringify({ config: apiConfig }),
+      });
+      setDraftVersionId(version.id);
+      setToast("Draft version saved.");
+      pushDebug(`Saved draft version ${version.id}`);
+      return version.id;
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not save this version.");
+      return null;
+    }
+  }
+
+  async function publish() {
+    if (checklist && !checklist.ready) {
+      setError("Finish the publish checklist before publishing.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const versionId = draftVersionId ?? (await saveDraft());
+      if (!versionId) return;
+      await tenantApi(`/voice-agents/${params.id}/publish?version_id=${versionId}`, {
+        method: "POST",
+      });
+      setAgent(await tenantApi<Agent>(`/voice-agents/${params.id}`));
+      setToast("Version published.");
+      pushDebug(`Published version ${versionId}`);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not publish this version.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startTestCall() {
+    setBusy(true);
+    setError("");
+    try {
+      let versionId = draftVersionId;
+      if (!versionId) {
+        versionId = await saveDraft();
+        if (!versionId) return;
+      }
+      pushDebug("Starting included Kora test call…");
+      const result = await tenantApi<StartSession>(
+        `/voice-agents/${params.id}/start-session`,
+        {
+          method: "POST",
+          body: JSON.stringify({ version_id: versionId }),
+        },
+      );
+      setSession(result);
+      pushDebug(`Joined room ${result.room_name} (0 credits)`);
+      setToast("Test call started. Allow the microphone when prompted.");
+      loadCredits();
+    } catch (caught) {
+      const message =
+        caught instanceof ApiError ? caught.message : "Could not start the test call.";
+      setError(message);
+      pushDebug(`Error: ${message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function endTestCall() {
+    const current = session;
+    setSession(null);
+    pushDebug("Test call ended");
+    if (!current?.provider_call_id) return;
+    try {
+      await tenantApi(`/voice-agents/${params.id}/end-session`, {
+        method: "POST",
+        body: JSON.stringify({
+          provider_call_id: current.provider_call_id,
+          reason: "designer_ended",
+        }),
+      });
+    } catch {
+      // Worker may already have closed the room.
+    }
+  }
+
+  async function sendChat() {
+    if (!chatInput.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      let versionId = draftVersionId;
+      if (!versionId) {
+        versionId = await saveDraft();
+        if (!versionId) return;
+      }
+      const result = await tenantApi<{
+        thread_id: string;
+        reply: string;
+        messages: { role: string; content: string }[];
+      }>(`/voice-agents/${params.id}/test-chat`, {
+        method: "POST",
+        body: JSON.stringify({
+          message: chatInput,
+          thread_id: chatThread,
+          version_id: versionId,
+        }),
+      });
+      setChatThread(result.thread_id);
+      setChatMessages(result.messages);
+      setChatInput("");
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Chat test failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadScenarios() {
+    try {
+      const rows = await tenantApi<ScenarioGroup[]>(`/voice-agents/${params.id}/scenarios`);
+      setScenarios(rows);
+    } catch {
+      setScenarios([]);
+    }
+  }
+
+  async function runCloud() {
+    setBusy(true);
+    setError("");
+    try {
+      await loadScenarios();
+      let versionId = draftVersionId;
+      if (!versionId) {
+        versionId = await saveDraft();
+        if (!versionId) return;
+      }
+      const group =
+        scenarios[0] ?? (await tenantApi<ScenarioGroup[]>(`/voice-agents/${params.id}/scenarios`))[0];
+      const run = await tenantApi<CloudRun>(`/voice-agents/${params.id}/simulations/runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          version_id: versionId,
+          scenario_group_id: group?.id,
+          mode: "text",
+          samples: 1,
+          idempotency_key: `ui-${params.id}-${Date.now()}`,
+        }),
+      });
+      setCloudRun(run);
+      loadCredits();
+      setToast(`Cloud run ${run.status} · ${run.credits_held} credits`);
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : "Could not start Cloud graded simulation.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cloud = credits?.cloud_simulations;
+  const cloudCost = cloud?.credits_per_text_run ?? 25;
+  const cloudReady = Boolean(cloud?.enabled);
+  const canAfford = (credits?.balance ?? 0) >= cloudCost;
 
   return (
     <main className="space-y-6">
-      <div>
-        <Button variant="ghost" size="sm" className="text-muted-foreground -ml-2 mb-2 w-fit" asChild>
-          <Link href="/app/designer/voice-agents">
-            <ArrowLeft size={14} /> Voice agents
-          </Link>
+      <PageHeader
+        title={agent?.name ?? "Voice agent"}
+        description="Configure the agent, then use Simulation: included Kora tests or credit-gated Cloud graded runs."
+        actions={agent ? <Badge variant="outline">{agent.status}</Badge> : null}
+      />
+
+      <div className="flex gap-2 border-b pb-2">
+        <Button
+          size="sm"
+          variant={tab === "configure" ? "default" : "ghost"}
+          onClick={() => setTab("configure")}
+        >
+          Configure
         </Button>
-        <PageHeader
-          className="mb-0"
-          title={name}
-          description={`${base.role} · local draft`}
-          actions={
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setToast("Draft saved in this browser session only.")}
-              >
-                Save draft
-              </Button>
-              <Button onClick={() => setPublishOpen(true)}>Publish agent</Button>
-            </div>
-          }
-        />
-        <p className="text-muted-foreground mt-1 text-xs tracking-wide uppercase">
-          Voice agent · {base.id.toUpperCase()}
-        </p>
+        <Button
+          size="sm"
+          variant={tab === "simulation" ? "default" : "ghost"}
+          onClick={() => setTab("simulation")}
+        >
+          Simulation
+        </Button>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_260px]">
-        <Card className="gap-0 overflow-hidden py-0">
-          <Tabs value={tab} onValueChange={(v) => setTab(v as (typeof tabs)[number])}>
-            <div className="border-b px-4 py-3">
-              <TabsList className="h-auto flex-wrap">
-                {tabs.map((item) => (
-                  <TabsTrigger key={item} value={item}>
-                    {item}
-                  </TabsTrigger>
+      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+
+      {tab === "configure" ? (
+        <div className="space-y-4">
+          <VoiceAgentConfigForm
+            value={form}
+            onChange={setForm}
+            contactCentreId={agent?.contact_centre_id}
+            refineInstruction={refineInstruction}
+            onRefineInstructionChange={setRefineInstruction}
+            onImprovePrompt={() => void improvePrompt()}
+            busy={busy}
+          />
+          {checklist ? (
+            <div className="rounded-lg border p-3 text-sm">
+              <p className="mb-2 font-medium">Publish checklist</p>
+              <ul className="space-y-1">
+                {checklist.required.map((item) => (
+                  <li
+                    key={item.key}
+                    className={item.ok ? "text-muted-foreground" : "text-red-600"}
+                  >
+                    {item.ok ? "✓" : "○"} {item.label}
+                  </li>
                 ))}
-              </TabsList>
+                {checklist.warnings.map((item) => (
+                  <li
+                    key={item.key}
+                    className={item.ok ? "text-muted-foreground" : "text-amber-700"}
+                  >
+                    {item.ok ? "✓" : "·"} {item.label}
+                  </li>
+                ))}
+              </ul>
             </div>
-
-            <CardContent className="p-6">
-              <TabsContent value="Persona" className="mt-0 space-y-4">
-                <Field label="Agent name">
-                  <Input value={name} onChange={(e) => setName(e.target.value)} />
-                </Field>
-                <Field label="Role description">
-                  <Input value={base.role} readOnly />
-                </Field>
-                <Field label="Tone">
-                  <Input value={tone} onChange={(e) => setTone(e.target.value)} />
-                </Field>
-                <Field label="Voice">
-                  <Select value={voice} onValueChange={setVoice}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {voices.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </TabsContent>
-
-              <TabsContent value="Prompt & guardrails" className="mt-0 space-y-4">
-                <Field label="Greeting">
-                  <Textarea
-                    rows={2}
-                    value={greeting}
-                    onChange={(e) => setGreeting(e.target.value)}
-                  />
-                </Field>
-                <Field label="System prompt">
-                  <Textarea rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-                </Field>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} variant="outline" onClick={() => void saveDraft()}>
+              Save draft
+            </Button>
+            <Button
+              disabled={busy || Boolean(checklist && !checklist.ready)}
+              onClick={() => void publish()}
+            >
+              Save and publish
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-3 rounded-lg border p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-medium">Kora tests</h2>
+                <Badge variant="secondary">Included</Badge>
+              </div>
+              <p className="text-muted-foreground text-sm">
+                Talk to your draft agent in the browser, or chat in text. Handoffs create Simulation
+                offers on the desk. Uses 0 credits.
+              </p>
+              <div className="flex gap-2">
+                {showVoice ? (
+                  <Button
+                    size="sm"
+                    variant={simMode === "voice" ? "default" : "outline"}
+                    onClick={() => setSimMode("voice")}
+                  >
+                    Voice
+                  </Button>
+                ) : null}
+                {showChat ? (
+                  <Button
+                    size="sm"
+                    variant={simMode === "chat" ? "default" : "outline"}
+                    onClick={() => setSimMode("chat")}
+                  >
+                    Chat
+                  </Button>
+                ) : null}
+              </div>
+              {simMode === "voice" && showVoice ? (
                 <div className="space-y-3">
-                  <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase">
-                    <ShieldCheck size={13} /> Guardrails
-                  </p>
-                  {guardrails.map((rule, index) => (
-                    <div key={rule} className="flex items-center gap-2">
-                      <span className="grid size-6 shrink-0 place-items-center rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
-                        <Check size={12} />
-                      </span>
-                      <Input
-                        value={rule}
-                        onChange={(e) =>
-                          setGuardrails((current) =>
-                            current.map((item, i) => (i === index ? e.target.value : item)),
-                          )
-                        }
+                  {!session ? (
+                    <Button disabled={busy} onClick={() => void startTestCall()}>
+                      Start test call
+                    </Button>
+                  ) : (
+                    <Button variant="outline" onClick={() => void endTestCall()}>
+                      End test call
+                    </Button>
+                  )}
+                  {session ? (
+                    <div className="rounded-lg border p-3">
+                      <p className="text-muted-foreground mb-2 text-xs">Room {session.room_name}</p>
+                      <DeskRoom
+                        url={session.livekit_url}
+                        token={session.token}
+                        onDisconnected={() => void endTestCall()}
                       />
                     </div>
-                  ))}
-                  <div className="text-muted-foreground flex items-center gap-2 rounded-lg border px-3 py-2 text-xs">
-                    <CircleAlert size={12} className="shrink-0" />
-                    Some platform guardrails are locked and cannot be disabled.
-                  </div>
+                  ) : null}
                 </div>
-              </TabsContent>
-
-              <TabsContent value="Tools" className="mt-0 space-y-3">
-                {tools.map((tool, index) => (
-                  <div
-                    key={tool.name}
-                    className="flex items-center gap-3 rounded-xl border px-3 py-3"
-                  >
-                    <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg">
-                      <Wrench size={14} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">{tool.name}</p>
-                      <p className="text-muted-foreground text-xs">{tool.description}</p>
-                    </div>
-                    <Switch
-                      checked={tool.enabled}
-                      onCheckedChange={() => toggleTool(index)}
-                      aria-label={`Toggle ${tool.name}`}
-                    />
-                  </div>
-                ))}
-                <div className="text-muted-foreground flex items-start gap-2 rounded-lg border px-3 py-2 text-xs">
-                  <ShieldCheck size={13} className="mt-0.5 shrink-0" />
-                  Tools run through approved scopes. Unrestricted access is never granted to a voice
-                  agent.
-                </div>
-              </TabsContent>
-
-              <TabsContent value="Voice preview" className="mt-0 space-y-5">
-                <div
-                  className={cn(
-                    "bg-muted/40 flex h-16 items-end justify-center gap-0.5 rounded-xl border px-4 py-3",
-                    speaking && "border-brand/40",
-                  )}
-                >
-                  {Array.from({ length: 28 }).map((_, index) => (
-                    <i
-                      key={index}
-                      className={cn(
-                        "bg-brand/50 w-1 rounded-full",
-                        speaking ? "animate-pulse" : "opacity-40",
-                      )}
-                      style={{
-                        height: `${20 + ((index * 17) % 40)}%`,
-                        animationDelay: `${index * 0.05}s`,
-                      }}
-                    />
-                  ))}
-                </div>
-                <p className="text-muted-foreground text-center text-sm leading-relaxed">
-                  {speaking
-                    ? greeting
-                    : "Press preview to hear the configured greeting read aloud in this preview voice."}
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-3">
-                  <Button onClick={() => setSpeaking(!speaking)}>
-                    {speaking ? (
-                      <>
-                        <Square size={13} /> Stop
-                      </>
+              ) : showChat ? (
+                <div className="space-y-3">
+                  <div className="max-h-48 space-y-2 overflow-y-auto rounded border p-2 text-sm">
+                    {chatMessages.length === 0 ? (
+                      <p className="text-muted-foreground">
+                        Start a chat test against the draft config.
+                      </p>
                     ) : (
-                      <>
-                        <Play size={13} /> Preview greeting
-                      </>
+                      chatMessages.map((row, index) => (
+                        <p key={`${row.role}-${index}`}>
+                          <span className="font-medium">{row.role}: </span>
+                          {row.content}
+                        </p>
+                      ))
                     )}
+                  </div>
+                  <Textarea
+                    rows={2}
+                    value={chatInput}
+                    onChange={(event) => setChatInput(event.target.value)}
+                    placeholder="Type a customer message…"
+                  />
+                  <Button disabled={busy} onClick={() => void sendChat()}>
+                    Send
                   </Button>
-                  <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
-                    <Volume2 size={13} /> {voice}
-                  </span>
                 </div>
-              </TabsContent>
-            </CardContent>
-          </Tabs>
-        </Card>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  This agent mode does not enable the selected Kora test path.
+                </p>
+              )}
+            </div>
 
-        <aside>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Summary</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {(
-                [
-                  [
-                    "Status",
-                    <Badge
-                      key="status"
-                      variant="outline"
-                      className={
-                        base.status === "Live"
-                          ? "border-emerald-300 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                          : "border-violet-300 bg-violet-500/10 text-violet-800 dark:text-violet-300"
-                      }
-                    >
-                      {base.status}
-                    </Badge>,
-                  ],
-                  ["Voice", voice],
-                  ["Tone", tone],
-                  [
-                    "Tools enabled",
-                    `${tools.filter((t) => t.enabled).length} / ${tools.length}`,
-                  ],
-                  ["Guardrails", `${guardrails.length} active`],
-                ] as const
-              ).map(([label, value]) => (
-                <div className="flex items-center justify-between gap-3" key={label}>
-                  <span className="text-muted-foreground">{label}</span>
-                  <span className="text-right font-medium">{value}</span>
-                </div>
-              ))}
-              <div className="text-muted-foreground flex items-start gap-2 border-t pt-3 text-xs">
-                <AudioLines size={13} className="mt-0.5 shrink-0" />
-                Changes are local to this preview and are not persisted.
+            <div className="space-y-3 rounded-lg border p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-medium">Cloud graded sims</h2>
+                <Badge variant="outline">{cloudCost} credits / text run</Badge>
               </div>
-            </CardContent>
-          </Card>
-        </aside>
-      </div>
+              <p className="text-muted-foreground text-sm">
+                LiveKit Cloud runs LLM simulated callers and a judge for pass/fail across scenarios.
+                Extra credits apply. Or keep using included Kora tests.
+              </p>
+              <p className="text-sm">
+                Balance:{" "}
+                <span className="font-medium tabular-nums">{credits?.balance ?? "—"}</span>
+              </p>
+              {!cloud?.platform_enabled ? (
+                <p className="text-amber-800 text-sm">
+                  Cloud graded sims are not enabled on this platform yet. Use Kora tests for now.
+                </p>
+              ) : !cloud?.org_flag ? (
+                <p className="text-amber-800 text-sm">
+                  Enable Cloud simulations for this workspace (organisation metadata) to unlock
+                  graded runs.
+                </p>
+              ) : !canAfford ? (
+                <p className="text-amber-800 text-sm">
+                  Not enough credits. Top up under Billing, or use included Kora tests.
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={busy || !cloudReady || !canAfford}
+                  onClick={() => void runCloud()}
+                >
+                  Run Cloud scenarios
+                </Button>
+                <Button disabled={busy} variant="outline" onClick={() => void exportScenarios()}>
+                  Export scenarios.yaml
+                </Button>
+              </div>
+              {cloudRun ? (
+                <div className="rounded border p-3 text-sm">
+                  <p>
+                    Status: <Badge variant="outline">{cloudRun.status}</Badge> · held{" "}
+                    {cloudRun.credits_held}
+                    {cloudRun.credits_settled ? " (settled)" : ""}
+                  </p>
+                  {cloudRun.error ? <p className="text-red-600">{cloudRun.error}</p> : null}
+                  <pre className="mt-2 max-h-40 overflow-auto text-xs">
+                    {JSON.stringify(cloudRun.summary?.summary ?? cloudRun.summary, null, 2)}
+                  </pre>
+                </div>
+              ) : null}
+            </div>
+          </div>
 
-      <ActionDialog
-        open={publishOpen}
-        title={`Publish ${name}?`}
-        description="This would make the voice agent available to live inbound queues."
-        consequence="New calls may be answered by this agent. Existing behaviour is unchanged until the publish completes. Backend validation has not run in this preview."
-        confirmLabel="Publish agent"
-        onConfirm={() => setToast("Publish preview confirmed. No voice agent was published.")}
-        onClose={() => setPublishOpen(false)}
-      />
+          <div className="rounded-lg border p-3">
+            <p className="mb-2 text-xs font-medium tracking-wide uppercase">Debug log</p>
+            {debug.length === 0 ? (
+              <p className="text-muted-foreground text-xs">
+                Events appear here when you start a call.
+              </p>
+            ) : (
+              <ul className="space-y-1 font-mono text-xs">
+                {debug.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
     </main>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <Label>{label}</Label>
-      {children}
-    </div>
   );
 }

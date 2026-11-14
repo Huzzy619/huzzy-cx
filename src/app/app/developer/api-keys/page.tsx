@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, KeyRound, Plus, ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ActionDialog, Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
@@ -18,49 +18,99 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiKeys as seedKeys, availableScopes, type ApiKey } from "@/lib/developer-data";
+import {
+  type ApiKey,
+  type ApiKeyEnvironment,
+  type ApiScope,
+  createApiKey,
+  errorText,
+  listApiKeys,
+  listApiScopes,
+  relativeTime,
+  revokeApiKey,
+} from "@/lib/developer";
 import { cn } from "@/lib/utils";
 
+const DEFAULT_SCOPES = ["interactions:read"];
+
 export default function ApiKeysPage() {
-  const [keys, setKeys] = useState<ApiKey[]>(seedKeys);
+  const [keys, setKeys] = useState<ApiKey[]>([]);
+  const [catalog, setCatalog] = useState<ApiScope[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
-  const [environment, setEnvironment] = useState<ApiKey["environment"]>("Live");
-  const [scopes, setScopes] = useState<string[]>(["interactions:read"]);
+  const [environment, setEnvironment] = useState<ApiKeyEnvironment>("live");
+  const [scopes, setScopes] = useState<string[]>(DEFAULT_SCOPES);
   const [secret, setSecret] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [createError, setCreateError] = useState("");
   const [revoke, setRevoke] = useState<ApiKey | null>(null);
   const [toast, setToast] = useState("");
 
+  const load = useCallback(async () => {
+    try {
+      const [rows, scopeCatalog] = await Promise.all([listApiKeys(), listApiScopes()]);
+      setKeys(rows);
+      setCatalog(scopeCatalog);
+      setError("");
+    } catch (err) {
+      setError(errorText(err, "Could not load API keys."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
   function toggleScope(scope: string) {
-    setScopes((current) =>
-      current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope],
-    );
+    setScopes((current) => {
+      if (current.includes(scope)) {
+        // Keep at least one scope so Create stays valid and default chips
+        // are not accidentally cleared when "selecting all".
+        if (current.length === 1) return current;
+        return current.filter((item) => item !== scope);
+      }
+      return [...current, scope];
+    });
   }
 
-  function createKey() {
-    const prefix = environment === "Live" ? "kx_live_" : "kx_test_";
-    const generated = `${prefix}${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 14)}`;
-    const key: ApiKey = {
-      id: `key-${Date.now()}`,
-      name: name || "Untitled key",
-      prefix: generated.slice(0, 12),
-      scopes: [...scopes],
-      environment,
-      created: "Just now",
-      lastUsed: "Never",
-      status: "Active",
-    };
-    setKeys((current) => [key, ...current]);
-    setSecret(generated);
-    setToast("API key created. Copy the secret now.");
+  async function createKey() {
+    setSaving(true);
+    setCreateError("");
+    try {
+      const created = await createApiKey({ name: name.trim(), scopes, environment });
+      const { secret: plaintext, ...key } = created;
+      setKeys((current) => [key, ...current]);
+      setSecret(plaintext);
+      setToast("API key created. Copy the secret now.");
+    } catch (err) {
+      setCreateError(errorText(err, "Could not create the key."));
+    } finally {
+      setSaving(false);
+    }
   }
 
   function resetCreate() {
     setCreateOpen(false);
     setName("");
-    setScopes(["interactions:read"]);
-    setEnvironment("Live");
+    setScopes(DEFAULT_SCOPES);
+    setEnvironment("live");
     setSecret(null);
+    setCreateError("");
+  }
+
+  async function confirmRevoke() {
+    if (!revoke) return;
+    try {
+      const updated = await revokeApiKey(revoke.id);
+      setKeys((current) => current.map((key) => (key.id === updated.id ? updated : key)));
+      setToast("Key revoked.");
+    } catch (err) {
+      setToast(errorText(err, "Could not revoke the key."));
+    }
   }
 
   return (
@@ -77,58 +127,74 @@ export default function ApiKeysPage() {
 
       <div className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
         <ShieldAlert size={14} className="mt-0.5 shrink-0" />
-        Keys are illustrative. Never embed real secrets in client code — use scoped, server-side keys
-        only.
+        Never embed API keys in client code. Use scoped, server-side keys only. Each key is
+        rate limited; over-limit requests receive 429 with a Retry-After header.
       </div>
+
+      {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
       <Card className="gap-0 overflow-hidden py-0">
         <CardContent className="divide-y p-0">
-          {keys.map((key) => (
-            <div key={key.id} className="flex flex-wrap items-start gap-3 px-4 py-4 sm:flex-nowrap">
-              <span className="bg-brand/10 text-brand grid size-9 shrink-0 place-items-center rounded-lg">
-                <KeyRound size={15} />
-              </span>
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{key.name}</span>
-                  <Badge
-                    variant="outline"
-                    className={
-                      key.environment === "Live"
-                        ? "border-brand/40 bg-brand/10 text-brand"
-                        : "border-sky-300 bg-sky-500/10 text-sky-800 dark:text-sky-300"
-                    }
-                  >
-                    {key.environment}
-                  </Badge>
-                  {key.status === "Revoked" ? (
-                    <Badge variant="secondary">Revoked</Badge>
-                  ) : null}
-                </div>
-                <code className="bg-muted block w-fit rounded-md px-2 py-0.5 font-mono text-xs">
-                  {key.prefix}••••••••••••••••
-                </code>
-                <div className="flex flex-wrap gap-1">
-                  {key.scopes.map((scope) => (
-                    <Badge key={scope} variant="secondary" className="rounded-md font-mono text-[10px]">
-                      {scope}
-                    </Badge>
-                  ))}
-                </div>
-                <p className="text-muted-foreground text-xs">
-                  Created {key.created} · Last used {key.lastUsed}
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={key.status === "Revoked"}
-                onClick={() => setRevoke(key)}
+          {loading ? (
+            <p className="text-muted-foreground px-4 py-6 text-sm">Loading API keys…</p>
+          ) : keys.length === 0 ? (
+            <p className="text-muted-foreground px-4 py-6 text-sm">
+              No API keys yet. Create one to call the public API.
+            </p>
+          ) : (
+            keys.map((key) => (
+              <div
+                key={key.id}
+                className="flex flex-wrap items-start gap-3 px-4 py-4 sm:flex-nowrap"
               >
-                {key.status === "Revoked" ? "—" : "Revoke"}
-              </Button>
-            </div>
-          ))}
+                <span className="bg-brand/10 text-brand grid size-9 shrink-0 place-items-center rounded-lg">
+                  <KeyRound size={15} />
+                </span>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{key.name}</span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        key.environment === "live"
+                          ? "border-brand/40 bg-brand/10 text-brand"
+                          : "border-sky-300 bg-sky-500/10 text-sky-800 dark:text-sky-300"
+                      }
+                    >
+                      {key.environment === "live" ? "Live" : "Test"}
+                    </Badge>
+                    {!key.is_active ? <Badge variant="secondary">Revoked</Badge> : null}
+                  </div>
+                  <code className="bg-muted block w-fit rounded-md px-2 py-0.5 font-mono text-xs">
+                    {key.key_prefix}_••••••••••••••••
+                  </code>
+                  <div className="flex flex-wrap gap-1">
+                    {key.scopes.map((scope) => (
+                      <Badge
+                        key={scope}
+                        variant="secondary"
+                        className="rounded-md font-mono text-[10px]"
+                      >
+                        {scope}
+                      </Badge>
+                    ))}
+                  </div>
+                  <p className="text-muted-foreground text-xs">
+                    Created {relativeTime(key.created_at)} · Last used{" "}
+                    {relativeTime(key.last_used_at)}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!key.is_active}
+                  onClick={() => setRevoke(key)}
+                >
+                  {key.is_active ? "Revoke" : "—"}
+                </Button>
+              </div>
+            ))
+          )}
         </CardContent>
       </Card>
 
@@ -160,7 +226,7 @@ export default function ApiKeysPage() {
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    navigator.clipboard?.writeText(secret);
+                    void navigator.clipboard?.writeText(secret);
                     setToast("Secret copied to clipboard.");
                   }}
                 >
@@ -170,9 +236,6 @@ export default function ApiKeysPage() {
               <DialogFooter>
                 <Button onClick={resetCreate}>Done</Button>
               </DialogFooter>
-              <p className="text-muted-foreground text-center text-[11px]">
-                Preview only — this secret is not registered anywhere.
-              </p>
             </>
           ) : (
             <>
@@ -192,13 +255,13 @@ export default function ApiKeysPage() {
                     id="key-name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Payments service"
+                    placeholder="e.g. CRM sync"
                   />
                 </div>
                 <div className="space-y-2">
                   <Label>Environment</Label>
                   <div className="flex gap-2">
-                    {(["Live", "Test"] as const).map((env) => (
+                    {(["live", "test"] as const).map((env) => (
                       <Button
                         key={env}
                         type="button"
@@ -206,7 +269,7 @@ export default function ApiKeysPage() {
                         variant={environment === env ? "default" : "outline"}
                         onClick={() => setEnvironment(env)}
                       >
-                        {env}
+                        {env === "live" ? "Live" : "Test"}
                       </Button>
                     ))}
                   </div>
@@ -214,13 +277,14 @@ export default function ApiKeysPage() {
                 <div className="space-y-2">
                   <Label>Scopes</Label>
                   <div className="flex flex-wrap gap-1.5">
-                    {availableScopes.map((scope) => {
-                      const active = scopes.includes(scope);
+                    {catalog.map((scope) => {
+                      const active = scopes.includes(scope.name);
                       return (
                         <button
-                          key={scope}
+                          key={scope.name}
                           type="button"
-                          onClick={() => toggleScope(scope)}
+                          title={scope.description}
+                          onClick={() => toggleScope(scope.name)}
                           className={cn(
                             "inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[11px] transition-colors",
                             active
@@ -228,24 +292,25 @@ export default function ApiKeysPage() {
                               : "text-muted-foreground hover:bg-muted",
                           )}
                         >
-                          {active ? <Check size={11} /> : null} {scope}
+                          {active ? <Check size={11} /> : null} {scope.name}
                         </button>
                       );
                     })}
                   </div>
                 </div>
+                {createError ? <p className="text-sm text-red-600">{createError}</p> : null}
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={resetCreate}>
                   Cancel
                 </Button>
-                <Button disabled={!name || scopes.length === 0} onClick={createKey}>
-                  Create key
+                <Button
+                  disabled={!name.trim() || scopes.length === 0 || saving}
+                  onClick={() => void createKey()}
+                >
+                  {saving ? "Creating…" : "Create key"}
                 </Button>
               </DialogFooter>
-              <p className="text-muted-foreground text-center text-[11px]">
-                Preview only — no key is registered.
-              </p>
             </>
           )}
         </DialogContent>
@@ -255,17 +320,10 @@ export default function ApiKeysPage() {
         open={!!revoke}
         destructive
         title={`Revoke “${revoke?.name}”?`}
-        description={revoke?.prefix ?? ""}
+        description={revoke?.key_prefix ?? ""}
         consequence="Applications using this key will start receiving 401 Unauthorized. This cannot be undone."
         confirmLabel="Revoke key"
-        onConfirm={() => {
-          setKeys((current) =>
-            current.map((key) =>
-              key.id === revoke?.id ? { ...key, status: "Revoked" } : key,
-            ),
-          );
-          setToast("Key revoked in this preview.");
-        }}
+        onConfirm={() => void confirmRevoke()}
         onClose={() => setRevoke(null)}
       />
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}

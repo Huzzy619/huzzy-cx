@@ -86,33 +86,6 @@ export const campaigns: SectionConfig = {
   rowHrefs: ["/app/designer/campaigns/payment-follow-up", "/app/designer/campaigns/card-activation", "/app/designer/campaigns/service-update"],
 };
 
-export const apiKeys: SectionConfig = {
-  title: "API keys", eyebrow: "PLATFORM", description: "Scoped tokens for your integrations, with environment separation.", action: "Create API key",
-  columns: ["KEY NAME", "SCOPES", "ENVIRONMENT", "CREATED", "STATUS"],
-  rows: [["ERP sync", "interactions:read, callbacks:create", "Live", "Oct 02, 2026", "Active"], ["CRM connector", "interactions:read", "Test", "Sep 24, 2026", "Active"], ["Legacy import", "interactions:read", "Test", "Aug 11, 2026", "Revoked"]],
-};
-
-export const webhooks: SectionConfig = {
-  title: "Webhooks", eyebrow: "PLATFORM", description: "Event egress subscriptions, signing secrets, and delivery health.", action: "Add endpoint",
-  columns: ["ENDPOINT", "TOPICS", "DELIVERIES", "FAILURES", "STATUS"],
-  rows: [["api.paydirect.ng", "interaction.completed", "14,290", "3", "Active"], ["crm.bank.ng", "high_risk_action.succeeded", "8,120", "0", "Active"], ["legacy.internal", "call.failed", "—", "—", "Disabled"]],
-  rowHrefs: ["/app/developer/webhooks/dlq", "/app/developer/webhooks/dlq", "/app/developer/webhooks"],
-};
-
-export const dlq: SectionConfig = {
-  title: "Dead-letter queue", eyebrow: "PLATFORM", description: "Deliveries that exhausted retries and are ready for inspection or replay.", action: "Retry all",
-  columns: ["DELIVERY ID", "EVENT TOPIC", "TARGET URL", "FAILURES", "STATUS"],
-  rows: [["dlq_01H8X92", "high_risk_action.succeeded", "api.bank.ng", "5 / 5 max", "Timed out"], ["dlq_01H8Y11", "interaction.completed", "crm.bank.ng", "5 / 5 max", "Failed"], ["dlq_01H8Z04", "call.failed", "legacy.internal", "3 / 5 max", "Retrying"]],
-  rowHrefs: ["/app/developer/webhooks/dlq/dlq_01H8X92", "/app/developer/webhooks/dlq/dlq_01H8Y11", "/app/developer/webhooks/dlq/dlq_01H8Z04"],
-  stats: [["Dead-lettered", "03", "Awaiting replay"], ["Delivered today", "14,290", "P99 latency 142ms"], ["Success rate", "99.98%", "Last 24 hours"]],
-};
-
-export const traces: SectionConfig = {
-  title: "Traces", eyebrow: "PLATFORM", description: "Distributed traces and correlation IDs for the interactions you serve.", action: "Export traces",
-  columns: ["TRACE ID", "SERVICE", "DURATION", "SPANS", "STATUS"],
-  rows: [["corr_8f7b3a9c", "interaction-pipeline", "512 ms", "18", "Ok"], ["corr_4e2d41a8", "high-risk-execution", "5,002 ms", "24", "Timeout"], ["corr_9a1c07de", "voice-gateway", "238 ms", "11", "Ok"]],
-};
-
 export const organisation: SectionConfig = {
   title: "Organisation", eyebrow: "SETTINGS", description: "Company identity, regulatory grounding, and operating defaults.", action: "Edit settings",
   columns: ["SETTING", "CURRENT VALUE", "SCOPE", "LAST UPDATED", "STATUS"],

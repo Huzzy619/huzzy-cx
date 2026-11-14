@@ -161,7 +161,9 @@ export default function SetupWizardPage() {
           <>
             <CardHeader>
               <CardTitle>Digital channel</CardTitle>
-              <CardDescription>Connect WhatsApp Business via the Meta Cloud API</CardDescription>
+              <CardDescription>
+                Connect WhatsApp messaging or a custom chat webhook. Voice WhatsApp stays in Telephony.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <button
@@ -176,18 +178,27 @@ export default function SetupWizardPage() {
                   <MessageSquare size={17} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold">WhatsApp Business Account</span>
+                  <span className="block text-sm font-semibold">WhatsApp messaging</span>
                   <span className="text-muted-foreground block text-xs">
-                    Meta Cloud API · verified sender
+                    Meta Cloud API · chat (not voice)
                   </span>
                 </span>
                 {whatsapp ? <Check size={16} className="text-brand shrink-0" /> : null}
               </button>
               <p className="text-muted-foreground text-sm">
                 {whatsapp
-                  ? "Connected. Your WhatsApp inbox will appear in the agent workspace."
-                  : "Select the option above to connect WhatsApp for messaging."}
+                  ? "Marked for messaging. Finish setup, then add credentials under Settings → Messaging."
+                  : "Select WhatsApp messaging, or open Settings → Messaging for custom chat webhooks."}
               </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={() => router.push("/app/settings/messaging")}
+              >
+                Open messaging settings
+                <ArrowRight size={14} className="ml-1" />
+              </Button>
             </CardContent>
           </>
         ) : null}

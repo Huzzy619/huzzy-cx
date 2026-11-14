@@ -188,10 +188,11 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
 
         <div className="bg-brand/5 text-muted-foreground flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] md:px-5">
           <Badge variant="secondary" className="rounded-md px-1.5 py-0 text-[10px] font-semibold tracking-wide">
-            PREVIEW
+            LIVE + GAPS
           </Badge>
           <span className="truncate">
-            Sign-in and team membership use the live API. The rest of this console is still preview data.
+            Auth, team, designer, billing, telephony, developer and ops lists use the live API.
+            Compliance and some insight pages are not wired yet and show empty states.
           </span>
         </div>
 

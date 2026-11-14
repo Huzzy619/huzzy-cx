@@ -1,193 +1,179 @@
 "use client";
 
-import { CreditCard, Download, MessageSquare, PhoneCall, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
 import { SettingsNav } from "@/components/settings-nav";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { invoices } from "@/lib/settings-data";
-import { cn } from "@/lib/utils";
+import { ApiError, tenantApi } from "@/lib/api";
 
-const usage = [
-  {
-    label: "Voice minutes",
-    used: 18240,
-    total: 25000,
-    unit: "min",
-    icon: PhoneCall,
-    bar: "bg-sky-500",
-    iconClass: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
-  },
-  {
-    label: "Messaging",
-    used: 42600,
-    total: 60000,
-    unit: "msgs",
-    icon: MessageSquare,
-    bar: "bg-violet-500",
-    iconClass: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
-  },
-  {
-    label: "AI resolutions",
-    used: 3105,
-    total: 5000,
-    unit: "convos",
-    icon: Sparkles,
-    bar: "bg-brand",
-    iconClass: "bg-brand/10 text-brand",
-  },
-];
+type Credits = {
+  balance: number;
+  message: string;
+  lago_linked?: boolean;
+  pending_lago_top_up?: boolean;
+  dev_grant_allowed?: boolean;
+  checkout_url?: string | null;
+  payment_reference?: string | null;
+  cloud_simulations: {
+    enabled: boolean;
+    org_flag: boolean;
+    platform_enabled: boolean;
+    credits_per_text_run: number;
+    credits_per_audio_run: number;
+  };
+};
+
+type BillingStatus = {
+  lago_configured: boolean;
+  lago_linked: boolean;
+  external_customer_id: string | null;
+  currency: string;
+  balance: number;
+  dev_grant_allowed: boolean;
+};
 
 export default function BillingPage() {
-  const [toast, setToast] = useState("");
+  const [credits, setCredits] = useState<Credits | null>(null);
+  const [status, setStatus] = useState<BillingStatus | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    try {
+      const [c, s] = await Promise.all([
+        tenantApi<Credits>("/billing/credits"),
+        tenantApi<BillingStatus>("/billing/status"),
+      ]);
+      setCredits(c);
+      setStatus(s);
+      setError("");
+    } catch {
+      setError("Could not load credit balance.");
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function topUp(amount: number) {
+    setBusy(true);
+    try {
+      const result = await tenantApi<Credits>("/billing/credits/top-up", {
+        method: "POST",
+        body: JSON.stringify({
+          amount,
+          idempotency_key: `console-topup-${amount}-${Date.now()}`,
+        }),
+      });
+      setCredits(result);
+      if (result.checkout_url) {
+        window.open(result.checkout_url, "_blank", "noopener,noreferrer");
+      }
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Top-up failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function provision() {
+    setBusy(true);
+    try {
+      setStatus(
+        await tenantApi<BillingStatus>("/billing/provision", {
+          method: "POST",
+          body: JSON.stringify({}),
+        }),
+      );
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Provision failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cloud = credits?.cloud_simulations;
+  const lagoLinked = status?.lago_linked ?? credits?.lago_linked;
+  const allowGrant = status?.dev_grant_allowed ?? credits?.dev_grant_allowed;
+
   return (
     <main className="space-y-6">
-      <PageHeader
-        title="Billing & usage"
-        description="Plan, consumption and invoices."
-        actions={
-          <Button onClick={() => setToast("Plan change is disabled in this preview.")}>
-            Change plan
-          </Button>
-        }
-      />
+      <PageHeader title="Billing & usage" description="Credits for Cloud graded simulations." />
       <SettingsNav />
-
-      <Card>
-        <CardContent className="flex flex-wrap items-end justify-between gap-4 py-0">
-          <div>
-            <Badge variant="secondary" className="mb-2 rounded-md text-[10px] tracking-wide">
-              ENTERPRISE
-            </Badge>
-            <h2 className="text-lg font-semibold">Northstar Enterprise</h2>
-            <p className="text-muted-foreground text-sm">
-              40 seats · unlimited workflows · 99.95% uptime SLA
-            </p>
-            <p className="text-muted-foreground mt-2 text-xs">
-              Renews on 01 Nov 2026 · Payment method <b className="text-foreground">Visa •••• 4812</b>
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="text-2xl font-semibold tracking-tight">₦1,850,000</p>
-            <p className="text-muted-foreground text-xs">per month + usage</p>
-          </div>
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        {usage.map(({ label, used, total, unit, icon: Icon, bar, iconClass }) => {
-          const pct = Math.round((used / total) * 100);
-          return (
-            <Card key={label} className="gap-0 py-4">
-              <CardContent className="space-y-3">
-                <div className="flex items-center gap-2.5">
-                  <span className={cn("grid size-8 place-items-center rounded-lg", iconClass)}>
-                    <Icon size={16} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium">{label}</span>
-                      <span className="text-muted-foreground text-xs tabular-nums">{pct}%</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="bg-muted h-1.5 overflow-hidden rounded-full">
-                  <div className={cn("h-full rounded-full", bar)} style={{ width: `${pct}%` }} />
-                </div>
-                <p className="text-muted-foreground text-xs">
-                  {used.toLocaleString()} / {total.toLocaleString()} {unit}
-                </p>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-
-      <Card className="gap-0 overflow-hidden py-0">
-        <CardHeader className="border-b">
-          <CardTitle>Invoices</CardTitle>
-          <CardDescription>Downloadable statements</CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Invoice</TableHead>
-                <TableHead>Period</TableHead>
-                <TableHead>Amount</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invoices.map((invoice) => (
-                <TableRow key={invoice.id}>
-                  <TableCell>
-                    <code className="font-mono text-xs">{invoice.id}</code>
-                  </TableCell>
-                  <TableCell>{invoice.period}</TableCell>
-                  <TableCell className="font-medium">{invoice.amount}</TableCell>
-                  <TableCell>
-                    <Badge
-                      variant="outline"
-                      className="border-emerald-300 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                    >
-                      {invoice.status}
-                    </Badge>
-                    <span className="text-muted-foreground mt-0.5 block text-xs">{invoice.date}</span>
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setToast(`${invoice.id} download simulated in this preview.`)
-                      }
-                    >
-                      <Download size={13} /> PDF
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
+      {error ? <p className="text-sm text-red-600">{error}</p> : null}
       <Card>
         <CardHeader>
-          <CardTitle>Payment method</CardTitle>
-          <CardDescription>Card used for recurring charges</CardDescription>
+          <CardTitle>Simulation credits</CardTitle>
+          <CardDescription>{credits?.message}</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-3">
-          <span className="bg-muted text-muted-foreground grid size-10 place-items-center rounded-xl">
-            <CreditCard size={18} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="font-medium">Visa ending 4812</p>
-            <p className="text-muted-foreground text-xs">Expires 08 / 2028 · Northstar Financial</p>
+        <CardContent className="space-y-4">
+          <p className="text-3xl font-semibold tabular-nums">{credits?.balance ?? "—"}</p>
+          <div className="text-muted-foreground space-y-1 text-sm">
+            <p>
+              Cloud text run: {cloud?.credits_per_text_run ?? 25} credits · audio:{" "}
+              {cloud?.credits_per_audio_run ?? 80} credits
+            </p>
+            <p>
+              Platform Cloud sims: {cloud?.platform_enabled ? "on" : "off"} · Workspace flag:{" "}
+              {cloud?.org_flag ? "on" : "off"}
+            </p>
+            <p>
+              Lago: {status?.lago_configured ? "configured" : "not configured"}
+              {lagoLinked ? ` · linked (${status?.currency ?? "NGN"})` : " · not linked"}
+            </p>
+            <p>Interactive Kora test calls and chat tests do not use credits.</p>
+            {credits?.pending_lago_top_up ? (
+              <p>
+                Top-up submitted —{" "}
+                {credits.checkout_url
+                  ? "complete Paystack checkout; credits apply after confirmation."
+                  : "credits apply after Lago payment confirmation."}
+              </p>
+            ) : null}
           </div>
-          <Button
-            variant="outline"
-            onClick={() => setToast("Card update is disabled in this preview.")}
-          >
-            Update card
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {lagoLinked ? (
+              <>
+                <Button disabled={busy} onClick={() => void topUp(100)}>
+                  Top up 100
+                </Button>
+                <Button disabled={busy} variant="outline" onClick={() => void topUp(500)}>
+                  Top up 500
+                </Button>
+              </>
+            ) : (
+              <Button disabled={busy} onClick={() => void provision()}>
+                Link Lago billing
+              </Button>
+            )}
+            {allowGrant && !lagoLinked ? (
+              <>
+                <Button disabled={busy} variant="outline" onClick={() => void topUp(100)}>
+                  Grant 100 (dev)
+                </Button>
+                <Button disabled={busy} variant="outline" onClick={() => void topUp(500)}>
+                  Grant 500 (dev)
+                </Button>
+              </>
+            ) : null}
+            <Button disabled={busy} variant="ghost" onClick={() => void load()}>
+              Refresh
+            </Button>
+          </div>
+          <p className="text-muted-foreground text-xs">
+            {lagoLinked
+              ? "Top-ups go through self-hosted Lago (Paystack NGN / Stripe USD)."
+              : allowGrant
+                ? "Dev grants only until Lago is linked. See huzzy-cx-api/deploy/lago/README.md."
+                : "Provision Lago billing to enable paid top-ups."}
+          </p>
         </CardContent>
       </Card>
-      {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
     </main>
   );
 }

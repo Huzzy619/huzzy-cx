@@ -5,8 +5,11 @@ import {
   getAccessToken,
   refreshSession,
   setAccessToken,
+  setOrganisationId,
   type OrganisationChoice,
   type OrganisationRecord,
+  type Page,
+  type MfaMethod,
   type Principal as PrincipalResponse,
   type TokenResponse,
 } from "@/lib/api";
@@ -15,8 +18,10 @@ import type { Persona } from "@/lib/persona";
 
 export type PendingMfa = {
   tempToken: string;
-  enrollmentRequired: boolean;
-  otpauthUri: string | null;
+  methods: MfaMethod[];
+  defaultMethod: MfaMethod | null;
+  maskedEmail: string | null;
+  maskedPhone: string | null;
   destination: "auto" | "workspace";
 };
 
@@ -29,6 +34,9 @@ export type SessionPrincipal = {
   role: string;
   membershipId: string | null;
   persona: Persona;
+  phoneNumber: string | null;
+  mfaEnabled: boolean;
+  emailVerified: boolean;
 };
 
 type SessionState = {
@@ -60,6 +68,9 @@ function toPrincipal(
     role,
     membershipId: me.membership_id,
     persona: personaForRole(role),
+    phoneNumber: me.phone_number ?? null,
+    mfaEnabled: Boolean(me.mfa_enabled),
+    emailVerified: me.email_verified ?? true,
   };
 }
 
@@ -74,9 +85,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   establish: async (accessToken) => {
     setAccessToken(accessToken);
     const me = await api<PrincipalResponse>("/api/v1/auth/me");
+    setOrganisationId(me.organisation_id);
     const [organisation, organisations] = await Promise.all([
-      api<OrganisationRecord>("/api/v1/organisations/me").catch(() => null),
-      api<OrganisationChoice[]>("/api/v1/auth/organisations").catch(() => []),
+      api<OrganisationRecord>(`/api/v1/${me.organisation_id}/organisations/me`).catch(
+        () => null,
+      ),
+      api<Page<OrganisationChoice>>("/api/v1/auth/organisations")
+        .then((page) => page.items ?? [])
+        .catch(() => [] as OrganisationChoice[]),
     ]);
     const principal = toPrincipal(me, organisation);
     set({ status: "ready", principal, organisations });
@@ -89,8 +105,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       set({
         pendingMfa: {
           tempToken: tokens.temp_token,
-          enrollmentRequired: tokens.enrollment_required,
-          otpauthUri: tokens.otpauth_uri,
+          methods: tokens.methods ?? [],
+          defaultMethod: tokens.default_method ?? null,
+          maskedEmail: tokens.masked_email ?? null,
+          maskedPhone: tokens.masked_phone ?? null,
           destination,
         },
       });
@@ -98,10 +116,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
     if (!tokens.access_token) throw new Error("Sign-in did not return a session.");
     const principal = await get().establish(tokens.access_token);
-    if (destination === "auto" && get().organisations.length > 1) {
-      return "/select-organisation";
+    set({ pendingMfa: null });
+    const next =
+      destination === "auto" && get().organisations.length > 1
+        ? "/select-organisation"
+        : landingForRole(principal.role);
+    if (tokens.mfa_setup_prompt) {
+      return `/setup-mfa?next=${encodeURIComponent(next)}`;
     }
-    return landingForRole(principal.role);
+    return next;
   },
 
   restore: async () => {

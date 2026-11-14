@@ -1,6 +1,17 @@
 import type { Edge, Node } from "@xyflow/react";
 
-export type NodeKind = "trigger" | "question" | "verify" | "condition" | "action" | "human" | "end";
+export type NodeKind =
+  | "trigger"
+  | "question"
+  | "verify"
+  | "condition"
+  | "action"
+  | "human"
+  | "timer"
+  | "approval"
+  | "jev"
+  | "subgraph"
+  | "end";
 
 export interface NodeKindMeta {
   kind: NodeKind;
@@ -16,8 +27,12 @@ export const nodeKinds: NodeKindMeta[] = [
   { kind: "question", label: "Ask a question", group: "Conversation", description: "Collect customer input", color: "#586d8a", glyph: "?" },
   { kind: "verify", label: "Verify identity", group: "Conversation", description: "Approved verification step", color: "#4d8a68", glyph: "✓" },
   { kind: "condition", label: "Branch condition", group: "Logic", description: "Split the path on a rule", color: "#8d754c", glyph: "⋔" },
+  { kind: "timer", label: "Wait", group: "Logic", description: "Pause on a durable timer", color: "#8d754c", glyph: "◷" },
+  { kind: "jev", label: "Jev branch", group: "Logic", description: "Continue, handoff, or fallback", color: "#8d754c", glyph: "J" },
   { kind: "action", label: "Run approved action", group: "Actions", description: "Use a safe operation", color: "#6c6089", glyph: "⚙" },
+  { kind: "approval", label: "Wait for approval", group: "Actions", description: "Pause until a person decides", color: "#6c6089", glyph: "⚑" },
   { kind: "human", label: "Offer human support", group: "Actions", description: "Hand off with full context", color: "#4a5fa0", glyph: "☺" },
+  { kind: "subgraph", label: "Subgraph", group: "Actions", description: "No subgraph runtime is configured", color: "#6c6089", glyph: "⧉" },
   { kind: "end", label: "End", group: "Flow", description: "Complete the workflow", color: "#55a178", glyph: "■" },
 ];
 
@@ -32,6 +47,36 @@ export interface WorkflowNodeData extends Record<string, unknown> {
 }
 
 export type WorkflowNode = Node<WorkflowNodeData, "cx">;
+
+export interface WorkflowDocument {
+  schema_version: number;
+  nodes: WorkflowNode[];
+  edges: { id: string; source: string; target: string; label?: string }[];
+}
+
+export interface WorkflowDefinitionRecord {
+  id: string;
+  name: string;
+  status: string;
+  channel_scope: string;
+  draft: WorkflowDocument;
+  published_version: number | null;
+  trigger: string;
+  updated_at: string;
+}
+
+export interface WorkflowRunRecord {
+  id: string;
+  definition_id: string;
+  status: string;
+  version: number;
+  version_id: string;
+  node_id: string | null;
+  phase: string;
+  snapshot: { node_id: string | null; phase: string };
+  created_at: string;
+  nodes?: { node_id: string; status: string; output: Record<string, unknown>; error: string }[];
+}
 
 export interface ValidationIssue {
   severity: "error" | "warning" | "info";

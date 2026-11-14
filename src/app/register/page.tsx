@@ -54,7 +54,12 @@ export default function RegisterPage() {
           country_code: country,
         }),
       });
-      router.push(await completeAuthentication(tokens));
+      const next = await completeAuthentication(tokens);
+      router.push(
+        tokens.email_verified === false && tokens.access_token
+          ? `/verify-email?${new URLSearchParams({ email, next })}`
+          : next,
+      );
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not create the workspace.");
     } finally {

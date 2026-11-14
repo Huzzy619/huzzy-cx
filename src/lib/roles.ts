@@ -42,12 +42,3 @@ export function initialsFor(name: string) {
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
 }
-
-export function secretFromOtpAuth(uri: string | null) {
-  if (!uri) return "";
-  try {
-    return new URL(uri).searchParams.get("secret") ?? "";
-  } catch {
-    return "";
-  }
-}

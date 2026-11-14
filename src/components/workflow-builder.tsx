@@ -27,7 +27,7 @@ import {
   Workflow as WorkflowIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ActionDialog, Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
@@ -37,131 +37,127 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ApiError, tenantApi } from "@/lib/api";
 import {
   nodeKindMeta,
   validateWorkflow,
   type NodeKind,
+  type ValidationIssue,
+  type WorkflowDefinitionRecord,
   type WorkflowNode,
   type WorkflowNodeData,
+  type WorkflowRunRecord,
 } from "@/lib/workflow-types";
 import { cn } from "@/lib/utils";
 
 const nodeTypes = { cx: WorkflowNodeCard };
 
-const initialNodes: WorkflowNode[] = [
-  {
-    id: "trigger",
-    type: "cx",
-    position: { x: 20, y: 60 },
-    data: {
-      kind: "trigger",
-      label: "Payment date intent",
-      config: { event: "Intent detected: change payment date" },
-    },
-  },
-  {
-    id: "verify",
-    type: "cx",
-    position: { x: 280, y: 60 },
-    data: {
-      kind: "verify",
-      label: "Confirm identity",
-      config: { method: "Card last four digits" },
-    },
-  },
-  {
-    id: "question",
-    type: "cx",
-    position: { x: 540, y: 60 },
-    data: {
-      kind: "question",
-      label: "Collect new date",
-      config: { prompt: "Which date would you like to move it to?" },
-    },
-  },
-  {
-    id: "condition",
-    type: "cx",
-    position: { x: 800, y: 60 },
-    data: {
-      kind: "condition",
-      label: "Within policy?",
-      config: { expression: "newDate <= due + 14 days" },
-    },
-  },
-  {
-    id: "action",
-    type: "cx",
-    position: { x: 800, y: 250 },
-    data: {
-      kind: "action",
-      label: "Apply new payment date",
-      config: { operation: "payments.reschedule", policy: "Payment support · Rev 4.2" },
-    },
-  },
-  {
-    id: "human",
-    type: "cx",
-    position: { x: 1070, y: 250 },
-    data: {
-      kind: "human",
-      label: "Offer specialist",
-      config: { queue: "Payment escalation" },
-    },
-  },
-  {
-    id: "end",
-    type: "cx",
-    position: { x: 1070, y: 60 },
-    data: {
-      kind: "end",
-      label: "Confirm next step",
-      config: { outcome: "Send confirmation email" },
-    },
-  },
-];
-
-const initialEdges: Edge[] = [
-  { id: "e1", source: "trigger", target: "verify", animated: true },
-  { id: "e2", source: "verify", target: "question" },
-  { id: "e3", source: "question", target: "condition" },
-  { id: "e4", source: "condition", target: "action", label: "within policy" },
-  { id: "e5", source: "condition", target: "human", label: "outside policy" },
-  { id: "e6", source: "action", target: "end" },
-  { id: "e7", source: "human", target: "end" },
-];
-
-const kindConfigFields: Record<NodeKind, { key: string; label: string }[]> = {
-  trigger: [{ key: "event", label: "Starting event" }],
+const kindConfigFields: Record<NodeKind, { key: string; label: string; placeholder?: string }[]> = {
+  trigger: [
+    { key: "event", label: "Starting event" },
+    { key: "filter", label: "Filter expression", placeholder: "state.amount <= 10000" },
+  ],
   question: [{ key: "prompt", label: "Question prompt" }],
   verify: [{ key: "method", label: "Verification method" }],
-  condition: [{ key: "expression", label: "Condition expression" }],
+  condition: [{ key: "expression", label: "Condition expression", placeholder: "state.amount <= 10000" }],
   action: [
     { key: "operation", label: "Operation" },
     { key: "policy", label: "Policy" },
   ],
   human: [{ key: "queue", label: "Handoff queue" }],
+  timer: [{ key: "seconds", label: "Seconds" }],
+  approval: [
+    { key: "action", label: "Action code" },
+    { key: "amount", label: "Amount" },
+  ],
+  jev: [{ key: "prompt", label: "Prompt" }],
+  subgraph: [{ key: "name", label: "Name" }],
   end: [{ key: "outcome", label: "End outcome" }],
 };
 
 let nodeCounter = 100;
 
-function BuilderCanvas() {
-  const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowNode>(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
-  const [selected, setSelected] = useState("action");
+function documentOf(nodes: WorkflowNode[], edges: Edge[]) {
+  return {
+    schema_version: 1,
+    nodes: nodes.map((node) => ({
+      id: node.id,
+      type: "cx" as const,
+      position: node.position,
+      data: {
+        kind: node.data.kind,
+        label: node.data.label,
+        config: node.data.config,
+      },
+    })),
+    edges: edges.map((edge) => ({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      ...(edge.label ? { label: String(edge.label) } : {}),
+    })),
+  };
+}
+
+function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: string }) {
+  const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowNode>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [selected, setSelected] = useState("");
   const [toast, setToast] = useState("");
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [validationRun, setValidationRun] = useState(false);
+  const [serverIssues, setServerIssues] = useState<ValidationIssue[] | null>(null);
   const [runPath, setRunPath] = useState<string[]>([]);
   const [runLog, setRunLog] = useState<string[]>([]);
+  const [definition, setDefinition] = useState<WorkflowDefinitionRecord | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const onConnect = useCallback(
     (connection: Connection) => setEdges((current) => addEdge(connection, current)),
     [setEdges],
   );
 
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const row = await tenantApi<WorkflowDefinitionRecord>(
+          `/workflows/definitions/${definitionId}`,
+        );
+        if (cancelled) return;
+        setDefinition(row);
+        const draftNodes = (row.draft?.nodes ?? []).map((node) => ({
+          ...node,
+          type: "cx" as const,
+          data: {
+            kind: node.data.kind,
+            label: node.data.label,
+            config: node.data.config ?? {},
+          },
+        }));
+        setNodes(draftNodes);
+        setEdges(row.draft?.edges ?? []);
+        setSelected(draftNodes[0]?.id ?? "");
+        if (runId) {
+          const run = await tenantApi<WorkflowRunRecord>(`/workflows/runs/${runId}`);
+          if (!cancelled && run.node_id) setRunPath([run.node_id]);
+        }
+      } catch (caught) {
+        if (!cancelled) {
+          setToast(caught instanceof ApiError ? caught.message : "Could not load this workflow.");
+        }
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [definitionId, runId, setEdges, setNodes]);
+
   const issues = useMemo(() => validateWorkflow(nodes, edges), [nodes, edges]);
-  const errors = issues.filter((issue) => issue.severity === "error");
+  const shownIssues = serverIssues ?? issues;
+  const errors = shownIssues.filter((issue) => issue.severity === "error");
   const selectedNode = nodes.find((node) => node.id === selected) ?? null;
 
   function addNode(kind: NodeKind) {
@@ -181,7 +177,7 @@ function BuilderCanvas() {
       },
     ]);
     setSelected(id);
-    setToast(`${meta.label} node added to this local draft.`);
+    setToast(`${meta.label} added.`);
   }
 
   function updateNode(patch: Partial<WorkflowNodeData>) {
@@ -201,13 +197,60 @@ function BuilderCanvas() {
     );
   }
 
-  function validateGraph() {
+  async function validateGraph() {
     setValidationRun(true);
-    setToast(
-      errors.length === 0
-        ? "Structural checks passed. Server validation still required."
-        : `${errors.length} blocking issue(s) must be resolved before publishing.`,
+    try {
+      await saveDraft();
+      const result = await tenantApi<{ ok: boolean; issues: ValidationIssue[] }>(
+        `/workflows/definitions/${definitionId}/validate`,
+        { method: "POST" },
+      );
+      setServerIssues(result.issues);
+      const blocking = result.issues.filter((issue) => issue.severity === "error");
+      setToast(
+        blocking.length === 0
+          ? "Server validation passed."
+          : `${blocking.length} blocking issue(s) must be resolved before publishing.`,
+      );
+    } catch (caught) {
+      setToast(caught instanceof ApiError ? caught.message : "Validation failed.");
+    }
+  }
+
+  async function saveDraft() {
+    const saved = await tenantApi<WorkflowDefinitionRecord>(
+      `/workflows/definitions/${definitionId}/draft`,
+      {
+        method: "PUT",
+        body: JSON.stringify(documentOf(nodes, edges)),
+      },
     );
+    setDefinition(saved);
+    return saved;
+  }
+
+  async function publishGraph() {
+    setConfirmPublish(false);
+    try {
+      await saveDraft();
+      const result = await tenantApi<{ ok: boolean; issues: ValidationIssue[]; version?: number }>(
+        `/workflows/definitions/${definitionId}/publish`,
+        { method: "POST" },
+      );
+      setValidationRun(true);
+      setServerIssues(result.issues);
+      if (!result.ok) {
+        setToast("Publish was refused. See the validation panel.");
+        return;
+      }
+      const row = await tenantApi<WorkflowDefinitionRecord>(
+        `/workflows/definitions/${definitionId}`,
+      );
+      setDefinition(row);
+      setToast(`Published version ${result.version}.`);
+    } catch (caught) {
+      setToast(caught instanceof ApiError ? caught.message : "Publish failed.");
+    }
   }
 
   function stepRun(history: string[], path: string[]) {
@@ -267,14 +310,24 @@ function BuilderCanvas() {
           </Button>
           <PageHeader
             className="mb-0"
-            title="Payment date support"
-            description="Updated just now · Local preview draft only"
+            title={definition?.name ?? (loaded ? "Workflow" : "Loading workflow")}
+            description={
+              definition
+                ? `${definition.channel_scope} · ${definition.trigger || "No trigger published yet"}`
+                : "Loading the saved draft"
+            }
             actions={
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setToast("Draft saved in this browser session only.")}
+                  onClick={() => {
+                    void saveDraft()
+                      .then(() => setToast("Draft saved."))
+                      .catch((caught) =>
+                        setToast(caught instanceof ApiError ? caught.message : "Could not save the draft."),
+                      );
+                  }}
                 >
                   <Save size={13} /> Save draft
                 </Button>
@@ -295,7 +348,9 @@ function BuilderCanvas() {
           <div className="mt-2 flex items-center gap-2">
             <WorkflowIcon size={15} className="text-muted-foreground" />
             <Badge variant="secondary" className="rounded-md text-[10px] tracking-wide">
-              DRAFT v2.5
+              {definition?.published_version
+                ? `PUBLISHED v${definition.published_version}`
+                : "DRAFT"}
             </Badge>
           </div>
         </div>
@@ -334,8 +389,12 @@ function BuilderCanvas() {
                       "question",
                       "verify",
                       "condition",
+                      "timer",
+                      "jev",
                       "action",
+                      "approval",
                       "human",
+                      "subgraph",
                       "end",
                     ] as NodeKind[]
                   )
@@ -444,6 +503,7 @@ function BuilderCanvas() {
                       <Label htmlFor={`cfg-${field.key}`}>{field.label}</Label>
                       <Input
                         id={`cfg-${field.key}`}
+                        placeholder={field.placeholder}
                         value={selectedNode.data.config[field.key] ?? ""}
                         onChange={(event) =>
                           updateNode({ config: { [field.key]: event.target.value } })
@@ -488,7 +548,7 @@ function BuilderCanvas() {
                 </p>
               ) : (
                 <ul className="space-y-2">
-                  {issues.map((issue, index) => (
+                  {shownIssues.map((issue, index) => (
                     <li
                       key={index}
                       className={cn(
@@ -535,8 +595,8 @@ function BuilderCanvas() {
             <CardContent>
               {runLog.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                  Run the workflow in the sandbox to step through the path a customer would take. No
-                  backend action is executed.
+                  Run the workflow in the sandbox to step through the path a customer would take. This
+                  preview does not call tools.
                 </p>
               ) : (
                 <ol className="space-y-2">
@@ -556,11 +616,11 @@ function BuilderCanvas() {
 
         <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs">
           <span className="inline-flex items-center gap-1.5">
-            <span className="bg-brand size-1.5 rounded-full" /> Draft changes are local to this
-            preview
+            <span className="bg-brand size-1.5 rounded-full" />
+            Draft changes are saved to this workflow
           </span>
           <Link
-            href="/app/designer/workflows/payment-date-support/runs"
+            href={`/app/designer/workflows/${definitionId}/runs`}
             className="text-foreground hover:text-brand inline-flex items-center gap-1 font-medium"
           >
             Execution history <ArrowLeft size={13} className="rotate-180" />
@@ -570,11 +630,15 @@ function BuilderCanvas() {
 
       <ActionDialog
         open={confirmPublish}
-        title="Publish Payment date support?"
-        description="This would publish workflow version v2.5 for newly initiated sessions."
-        consequence="New customer conversations may follow this version. Existing sessions continue on their original workflow. Backend validation and permission checks have not run in this preview."
+        title={`Publish ${definition?.name ?? "this workflow"}?`}
+        description={
+          definition?.published_version
+            ? `This publishes the next version after v${definition.published_version} for newly started runs.`
+            : "This publishes the first version for newly started runs."
+        }
+        consequence="New runs follow this version. A run already started keeps the version it began with."
         confirmLabel="Confirm publish"
-        onConfirm={() => setToast("Publish preview confirmed. No workflow was published.")}
+        onConfirm={() => void publishGraph()}
         onClose={() => setConfirmPublish(false)}
       />
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
@@ -582,10 +646,16 @@ function BuilderCanvas() {
   );
 }
 
-export function WorkflowBuilder() {
+export function WorkflowBuilder({
+  definitionId,
+  runId,
+}: {
+  definitionId: string;
+  runId?: string;
+}) {
   return (
     <ReactFlowProvider>
-      <BuilderCanvas />
+      <BuilderCanvas definitionId={definitionId} runId={runId} />
     </ReactFlowProvider>
   );
 }

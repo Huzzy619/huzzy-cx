@@ -1,6 +1,16 @@
 "use client";
 
-import { Building2, CreditCard, Lock, Phone, ScrollText, Users } from "lucide-react";
+import {
+  Building2,
+  CreditCard,
+  Headphones,
+  Lock,
+  MessageSquare,
+  Phone,
+  Plug,
+  ScrollText,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -10,7 +20,10 @@ const items = [
   { href: "/app/settings/organisation", label: "Organisation", icon: Building2 },
   { href: "/app/settings/team", label: "Team & roles", icon: Users },
   { href: "/app/settings/security", label: "Security", icon: Lock },
+  { href: "/app/settings/contact-centres", label: "Contact centres", icon: Headphones },
   { href: "/app/settings/telephony", label: "Telephony", icon: Phone },
+  { href: "/app/settings/messaging", label: "Messaging", icon: MessageSquare },
+  { href: "/app/settings/integrations", label: "Integrations", icon: Plug },
   { href: "/app/settings/billing", label: "Billing", icon: CreditCard },
   { href: "/app/settings/compliance", label: "Compliance", icon: ScrollText },
 ];

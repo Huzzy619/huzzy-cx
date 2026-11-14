@@ -10,12 +10,32 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ApiError, api } from "@/lib/api";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2>(1);
   const [email, setEmail] = useState("");
-  const valid = step === 1 ? email.includes("@") : true;
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const valid = email.includes("@");
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      await api<{ status: string }>("/api/v1/auth/password/forgot", {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      setStep(2);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not send reset instructions.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <AuthShell>
@@ -31,25 +51,28 @@ export default function ForgotPasswordPage() {
         </h1>
         <p className="text-muted-foreground mb-6 text-xs leading-relaxed">
           {step === 1
-            ? "Enter the email for your workspace and we'll send a reset link."
-            : `If an account exists for ${email}, we sent a 6-digit reset code and link.`}
+            ? "Enter the email for your workspace and we'll send a reset link and code."
+            : `If an account exists for ${email}, we sent a reset link and a 6-digit code. Both expire in 10 minutes.`}
         </p>
 
         {step === 1 ? (
-          <>
+          <form onSubmit={submit}>
             <Label htmlFor="email" className="text-muted-foreground mb-1.5 text-[11.5px] font-bold">
               Work email
             </Label>
             <Input
               id="email"
               type="email"
+              autoComplete="email"
               placeholder="you@company.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="mb-5 h-11 rounded-lg"
+              required
             />
-            <Button className="h-11 w-full" size="lg" disabled={!valid} onClick={() => setStep(2)}>
-              Send reset link <ArrowRight size={16} />
+            {error ? <p className="text-destructive mb-3 text-xs">{error}</p> : null}
+            <Button className="h-11 w-full" size="lg" type="submit" disabled={!valid || submitting}>
+              {submitting ? "Sending…" : "Send reset link"} <ArrowRight size={16} />
             </Button>
             <p className="text-muted-foreground mt-4 text-center text-xs">
               Remembered it?{" "}
@@ -57,17 +80,15 @@ export default function ForgotPasswordPage() {
                 Back to sign in
               </Link>
             </p>
-          </>
+          </form>
         ) : (
           <>
             <Button
               className="h-11 w-full"
               size="lg"
-              onClick={() =>
-                router.push(`/reset-password?email=${encodeURIComponent(email)}`)
-              }
+              onClick={() => router.push(`/reset-password?email=${encodeURIComponent(email)}`)}
             >
-              Open reset link (demo) <ArrowRight size={16} />
+              I have a code <ArrowRight size={16} />
             </Button>
             <button
               type="button"
@@ -78,9 +99,6 @@ export default function ForgotPasswordPage() {
             </button>
           </>
         )}
-        <p className="text-muted-foreground mt-4 text-center text-xs">
-          Prototype flow · no email is sent.
-        </p>
       </Card>
     </AuthShell>
   );

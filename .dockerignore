@@ -1,0 +1,7 @@
+node_modules
+.next
+.git
+.ui-test
+*.md
+.env*
+!.env.example

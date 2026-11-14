@@ -1,11 +1,17 @@
+export type MfaMethod = "totp" | "email" | "sms" | "passkey";
+
 export type TokenResponse = {
   access_token: string;
   token_type: string;
   expires_in: number;
   mfa_required: boolean;
-  enrollment_required: boolean;
-  otpauth_uri: string | null;
   temp_token: string | null;
+  methods: MfaMethod[];
+  default_method: MfaMethod | null;
+  masked_email: string | null;
+  masked_phone: string | null;
+  mfa_setup_prompt: boolean;
+  email_verified: boolean;
 };
 
 export type Principal = {
@@ -17,6 +23,17 @@ export type Principal = {
   is_service: boolean;
   email: string | null;
   full_name: string;
+  phone_number?: string | null;
+  mfa_enabled?: boolean;
+  mfa_setup_prompt?: boolean;
+  email_verified?: boolean;
+};
+
+export type Page<T> = {
+  items: T[];
+  count: number;
+  page: number;
+  page_size: number;
 };
 
 export type OrganisationRecord = {
@@ -26,6 +43,7 @@ export type OrganisationRecord = {
   status: string;
   country_code: string;
   default_timezone: string;
+  billing_email?: string;
 };
 
 export type OrganisationChoice = {
@@ -65,14 +83,51 @@ export class ApiError extends Error {
 }
 
 let accessToken: string | null = null;
+let organisationId: string | null = null;
 let refreshInFlight: Promise<TokenResponse | null> | null = null;
 
 export function setAccessToken(token: string | null) {
   accessToken = token;
+  if (!token) organisationId = null;
 }
 
 export function getAccessToken() {
   return accessToken;
+}
+
+export function setOrganisationId(id: string | null) {
+  organisationId = id;
+}
+
+export function getOrganisationId() {
+  return organisationId;
+}
+
+/**
+ * The browser calls the API directly (no Next.js proxy), so the Network tab
+ * shows the real backend URL. Set NEXT_PUBLIC_API_BASE_URL to override; by
+ * default it is the current hostname on port 8000, which keeps the API
+ * same-site with the console so the refresh cookie is sent.
+ */
+export function apiBaseUrl() {
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "");
+  if (configured) return configured;
+  if (typeof window !== "undefined") {
+    return `${window.location.protocol}//${window.location.hostname}:8000`;
+  }
+  return "http://localhost:8000";
+}
+
+export function apiUrl(path: string) {
+  return /^https?:\/\//.test(path) ? path : `${apiBaseUrl()}${path}`;
+}
+
+export function tenantPath(path: string) {
+  if (!organisationId) {
+    throw new ApiError(401, "Select an organisation before calling this route.");
+  }
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  return `/api/v1/${organisationId}${suffix}`;
 }
 
 function errorMessage(body: unknown, fallback: string) {
@@ -85,7 +140,7 @@ function errorMessage(body: unknown, fallback: string) {
 
 export async function refreshSession(): Promise<TokenResponse | null> {
   if (!refreshInFlight) {
-    refreshInFlight = fetch("/api/v1/auth/refresh", {
+    refreshInFlight = fetch(apiUrl("/api/v1/auth/refresh"), {
       method: "POST",
       credentials: "include",
     })
@@ -109,7 +164,7 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
   }
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     ...init,
     headers,
     credentials: "include",
@@ -138,4 +193,13 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
 
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+export function tenantApi<T>(path: string, init: RequestInit = {}) {
+  return api<T>(tenantPath(path), init);
+}
+
+export async function tenantPage<T>(path: string, init: RequestInit = {}) {
+  const page = await tenantApi<Page<T>>(path, init);
+  return page.items ?? [];
 }

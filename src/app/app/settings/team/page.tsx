@@ -33,7 +33,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ApiError, api, type MembershipRecord } from "@/lib/api";
+import { ApiError, tenantApi, tenantPage, type MembershipRecord } from "@/lib/api";
 import { initialsFor, INVITE_ROLES, roleLabel } from "@/lib/roles";
 import { rolePermissions } from "@/lib/settings-data";
 import { useSessionStore } from "@/stores/session";
@@ -56,7 +56,7 @@ export default function TeamPage() {
     setLoading(true);
     setError("");
     try {
-      setMembers(await api<MembershipRecord[]>("/api/v1/organisations/me/users"));
+      setMembers(await tenantPage<MembershipRecord>("/organisations/me/users"));
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not load the team.");
     } finally {
@@ -72,7 +72,7 @@ export default function TeamPage() {
   async function invite() {
     setError("");
     try {
-      const created = await api<MembershipRecord>("/api/v1/organisations/me/users/invite", {
+      const created = await tenantApi<MembershipRecord>("/organisations/me/users/invite", {
         method: "POST",
         body: JSON.stringify({ email, full_name: fullName, role: inviteRole }),
       });
@@ -93,7 +93,7 @@ export default function TeamPage() {
   async function suspend() {
     if (!remove) return;
     try {
-      await api(`/api/v1/organisations/me/users/${remove.id}/suspend`, { method: "PATCH" });
+      await tenantApi(`/organisations/me/users/${remove.id}/suspend`, { method: "PATCH" });
       setToast(`${remove.full_name || remove.email} no longer has access.`);
       setRemove(null);
       await load();
