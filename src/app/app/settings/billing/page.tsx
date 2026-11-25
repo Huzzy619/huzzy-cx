@@ -806,6 +806,7 @@ export default function BillingPage() {
                     <button
                       key={amount}
                       type="button"
+                      data-cy={`topup-preset-${amount}`}
                       disabled={busy}
                       onClick={() => {
                         setTopUpMode("preset");
@@ -884,6 +885,7 @@ export default function BillingPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <Button
+                  data-cy="topup-submit"
                   variant="brand"
                   disabled={busy || !topUpValid}
                   onClick={() => void topUp(resolvedTopUpAmount)}

@@ -86,13 +86,17 @@ New / rewritten: `workspace/omnichannel`, `designer/workflows`, `designer/workfl
 | `GET /interactions` had no customer filter, so customer pages filtered the latest 100 rows in the browser. | Added `customer_id` to the API (repository, service, view); the Customers pages now use it. |
 | `pytest` could not even import: `testkit/async_factory.py` subclassed `DjangoModelFactory.Meta`, which factory-boy 3.3 no longer exposes. | `class Meta: abstract = True`. The suite now imports and starts. |
 
-**Still open on the backend:** the pytest database setup fails on the first test (`organisations_organisation.archived_at does not exist`, even after `--create-db`) although the migration exists and `makemigrations --check` is clean. It looks like a test-settings / migration-state issue in the in-progress backend work, so I verified the fixes above directly against the running API instead, and did **not** add backend unit tests I couldn't run. Also: QA grading is still a stub and `TEMPORAL_POSTCALL=off` here.
+**Test database (resolved):** the testcontainers DB is fresh each run, and it failed because `integrations/migrations/0003_s04_seed_demo_source.py` queried the live `Organisation` model through the soft-delete manager (`archived_at IS NULL`) before `organisations.0004` creates that column. It only worked on incrementally-migrated databases. It now uses `super_objects`. `pytest apps` runs: **594 passed, 18 failed**; the failures are environmental or older (real Paystack 401 and MailerSend 429 because test settings don't blank those credentials, a non-UUID event id in `test_s07`, the free plan lacking `all_channels` in `test_s08_messaging`) and `test_voice_worker_refactor.py` needs `livekit.agents`, which isn't installed in this venv.
+
+**Temporal bridge (resolved, with tests):** the dead tenant check could let any authenticated member of one organisation send `approval.granted`/`approval.rejected` to **another organisation's** approval workflow, if they knew the request id. Fixed (see above). Added `test_temporal_bridge_tenancy.py` (fails on the old code, passes on the fix) and `test_async_orm_awaited.py`, a repo-wide guard that fails CI on any un-awaited async ORM call. **Still worth a decision:** the bridge endpoint requires only authentication, no role, so any member of an organisation can still post an approval signal for *their own* organisation's workflow without going through the role/separation-of-duties checks in `/actions/{id}/approve`.
+
+**Still open:** QA grading is a stub and `TEMPORAL_POSTCALL=off` here.
 
 ### Cypress run status (final, headed)
 
 All specs I wrote or changed pass: desk (5), workflows (1), workflow editor (9), setup redirect, customers detail (2) and list, activity, interaction detail (2), reports, history, approvals (3, including a real end-to-end reject), quality reviews (2), API keys (Free and Starter), webhooks, telephony (2), team (3), settings nav (2), not-found (2), command palette (2), plus voice-agent detail (2) and campaigns (2), whose specs needed a `mode` and an outbound channel. Adjacent specs also pass: RBAC persona gate (5), nav/theme/notifications (3), onboarding, messaging, queues, agents.
 
-**Known failing, not caused by this work:** `settings/billing` "starts top-up": the spec clicks Top up without choosing a valid amount (it was already failing before these changes).
+`settings/billing` now passes (4): payments-disabled state, preset top-up (amount + idempotency key), and custom-amount range validation. It was failing before because the form only renders when payments are enabled, which the old spec never arranged.
 
 ### Not fixed (needs a decision or backend work)
 
