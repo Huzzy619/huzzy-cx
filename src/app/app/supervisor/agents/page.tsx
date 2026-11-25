@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
@@ -58,8 +59,13 @@ export default function AgentsPage() {
             rows.map((row) => (
               <TableRow key={row.id}>
                 <TableCell>
-                  <div className="font-medium">{row.full_name || "Agent"}</div>
-                  <div className="text-muted-foreground text-xs">{row.email}</div>
+                  <Link
+                    href={`/app/supervisor/agents/${row.id}`}
+                    className="hover:text-brand font-medium underline-offset-2 hover:underline"
+                  >
+                    <div>{row.full_name || "Agent"}</div>
+                    <div className="text-muted-foreground text-xs font-normal">{row.email}</div>
+                  </Link>
                 </TableCell>
                 <TableCell>
                   <Badge variant="outline">{row.status}</Badge>

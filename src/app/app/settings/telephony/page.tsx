@@ -1,26 +1,34 @@
 "use client";
 
+import { Phone, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Toast } from "@/components/action-dialog";
+import { ListShell, StatusBadge } from "@/components/console/list-shell";
 import { PageHeader } from "@/components/page-header";
-import { SettingsNav } from "@/components/settings-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { RoutingDialog, type RoutingChoice } from "@/components/routing-dialog";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
 
 type Centre = { id: string; name: string };
+type DidRecord = {
+  id: string;
+  e164: string;
+  status: string;
+  voice_agent_version_id?: string | null;
+  workflow_definition_id?: string | null;
+};
 type Trunk = {
   id: string;
   name: string;
@@ -29,6 +37,7 @@ type Trunk = {
   connection_status?: string;
   sip_uri?: string;
   dids: string[];
+  did_records?: DidRecord[];
   twilio_trunk_sid?: string;
 };
 type WhatsAppConnection = {
@@ -62,6 +71,9 @@ export default function TelephonyPage() {
   const [waAvailable, setWaAvailable] = useState(false);
   const [lastWaVerify, setLastWaVerify] = useState("");
   const [sipUriHint, setSipUriHint] = useState("");
+  const [agentNames, setAgentNames] = useState<Map<string, string>>(new Map());
+  const [routingDid, setRoutingDid] = useState<string | null>(null);
+  const [routingBusy, setRoutingBusy] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
 
@@ -76,6 +88,9 @@ export default function TelephonyPage() {
         whatsapp_connector_available?: boolean;
       }>("/telephony/config"),
     ]);
+    tenantPage<{ name: string; active_version_id?: string | null }>("/voice-agents?page_size=100")
+      .then((rows) => setAgentNames(new Map(rows.filter((r) => r.active_version_id).map((r) => [r.active_version_id as string, r.name]))))
+      .catch(() => undefined);
     setTrunks(trunkRows);
     setCentres(centreRows);
     setWhatsapp(waRows);
@@ -180,6 +195,34 @@ export default function TelephonyPage() {
     await load();
   }
 
+  async function routeDid(choice: RoutingChoice) {
+    if (!routingDid) return;
+    setError("");
+    setRoutingBusy(true);
+    try {
+      const body =
+        choice.kind === "agent"
+          ? { voice_agent_version_id: choice.voice_agent_version_id }
+          : choice.kind === "workflow"
+            ? { workflow_definition_id: choice.workflow_definition_id }
+            : { clear_workflow: true };
+      await tenantApi(`/telephony/dids/${routingDid}`, { method: "PATCH", body: JSON.stringify(body) });
+      setToast(
+        choice.kind === "agent"
+          ? "Calls to this number will now be answered by the voice agent."
+          : choice.kind === "workflow"
+            ? "Calls to this number will now follow the workflow."
+            : "Workflow removed. The number uses its voice agent again.",
+      );
+      setRoutingDid(null);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not update how this number is answered.");
+    } finally {
+      setRoutingBusy(false);
+    }
+  }
+
   function toggleSid(sid: string) {
     setSelectedSids((current) =>
       current.includes(sid) ? current.filter((value) => value !== sid) : [...current, sid],
@@ -190,28 +233,29 @@ export default function TelephonyPage() {
     <main className="space-y-6">
       <PageHeader
         title="Telephony"
-        description="Connect Twilio Elastic SIP, WhatsApp Business voice, or a generic SIP trunk."
+        eyebrow="Settings"
+        description="Connect Twilio Elastic SIP, WhatsApp Business voice, or a generic SIP trunk. Numbers use a published agent by default; optional workflows can orchestrate the journey."
       />
-      <SettingsNav />
 
       {sipUriHint ? (
-        <Card>
+        <Card className="rounded-2xl shadow-sm">
           <CardHeader>
             <CardTitle>LiveKit SIP URI</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <p className="text-muted-foreground">
+            <CardDescription>
               Twilio Origination must point at this URI. Confirm SIP/RTP ports are reachable from
               the public internet.
-            </p>
-            <code className="bg-muted block break-all rounded-md px-3 py-2">{sipUriHint}</code>
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <code className="bg-muted block break-all rounded-xl px-3 py-2 text-sm">{sipUriHint}</code>
           </CardContent>
         </Card>
       ) : null}
 
-      <Card>
+      <Card className="rounded-2xl shadow-sm">
         <CardHeader>
           <CardTitle>Connect Twilio</CardTitle>
+          <CardDescription>Bring existing Twilio numbers into a contact centre.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -243,19 +287,19 @@ export default function TelephonyPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="twilio-centre">Contact centre</Label>
-            <select
-              id="twilio-centre"
-              className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-              value={centreId}
-              onChange={(event) => setCentreId(event.target.value)}
-            >
-              {centres.map((centre) => (
-                <option key={centre.id} value={centre.id}>
-                  {centre.name}
-                </option>
-              ))}
-            </select>
+            <Label>Contact centre</Label>
+            <Select value={centreId || undefined} onValueChange={setCentreId} disabled={!centres.length}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Select a centre" />
+              </SelectTrigger>
+              <SelectContent>
+                {centres.map((centre) => (
+                  <SelectItem key={centre.id} value={centre.id}>
+                    {centre.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <Button
@@ -266,6 +310,7 @@ export default function TelephonyPage() {
               List numbers
             </Button>
             <Button
+              variant="brand"
               onClick={() => void connectTwilio()}
               disabled={!twilioSid || !twilioToken || !centreId || selectedSids.length === 0}
             >
@@ -295,9 +340,10 @@ export default function TelephonyPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="rounded-2xl shadow-sm">
         <CardHeader>
           <CardTitle>Connect WhatsApp</CardTitle>
+          <CardDescription>WhatsApp Business voice for the desk and agents.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
           {!waAvailable ? (
@@ -346,6 +392,7 @@ export default function TelephonyPage() {
             />
           </div>
           <Button
+            variant="brand"
             className="sm:col-span-2 w-fit"
             onClick={() => void connectWhatsApp()}
             disabled={!waAvailable || !waPhoneId || !waToken || !centreId}
@@ -360,9 +407,10 @@ export default function TelephonyPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="rounded-2xl shadow-sm">
         <CardHeader>
           <CardTitle>Generic SIP trunk</CardTitle>
+          <CardDescription>Point an existing SIP trunk at Kora.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
@@ -370,109 +418,198 @@ export default function TelephonyPage() {
             <Input id="trunk-name" value={name} onChange={(event) => setName(event.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="trunk-centre">Contact centre</Label>
-            <select
-              id="trunk-centre"
-              className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-              value={centreId}
-              onChange={(event) => setCentreId(event.target.value)}
-            >
-              {centres.map((centre) => (
-                <option key={centre.id} value={centre.id}>
-                  {centre.name}
-                </option>
-              ))}
-            </select>
+            <Label>Contact centre</Label>
+            <Select value={centreId || undefined} onValueChange={setCentreId} disabled={!centres.length}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Select a centre" />
+              </SelectTrigger>
+              <SelectContent>
+                {centres.map((centre) => (
+                  <SelectItem key={centre.id} value={centre.id}>
+                    {centre.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="trunk-did">First number</Label>
             <Input id="trunk-did" value={did} onChange={(event) => setDid(event.target.value)} />
           </div>
-          <Button onClick={() => void createTrunk()} disabled={!name || !centreId}>
-            Create trunk
+          <Button
+            variant="brand"
+            onClick={() => void createTrunk()}
+            disabled={!name || !centreId}
+          >
+            <Plus size={16} /> Create trunk
           </Button>
         </CardContent>
       </Card>
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Carrier</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Numbers</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {trunks.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={5} className="text-muted-foreground">
-                No trunks yet.
-              </TableCell>
-            </TableRow>
-          ) : (
-            trunks.map((trunk) => (
-              <TableRow key={trunk.id}>
-                <TableCell>{trunk.name}</TableCell>
-                <TableCell>
-                  <Badge variant="outline">{trunk.provider || "livekit"}</Badge>
-                </TableCell>
-                <TableCell>
-                  <Badge variant="outline">{trunk.connection_status || trunk.status}</Badge>
-                </TableCell>
-                <TableCell>{trunk.dids.join(", ") || "—"}</TableCell>
-                <TableCell>
-                  <Button variant="outline" size="sm" onClick={() => void disable(trunk.id)}>
-                    Disable
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+      <div className="space-y-3">
+        <h2 className="text-sm font-semibold">Trunks</h2>
+        <ListShell
+          rows={trunks}
+          searchPlaceholder="Search trunks…"
+          emptyTitle="No trunks yet"
+          emptyDescription="Connect Twilio or create a generic SIP trunk to start receiving calls."
+          columns={[
+            {
+              key: "name",
+              header: "Name",
+              sticky: true,
+              searchValue: (row) => row.name,
+              cell: (row) => (
+                <span className="inline-flex items-center gap-2">
+                  <Phone size={14} className="text-muted-foreground" />
+                  {row.name}
+                </span>
+              ),
+            },
+            {
+              key: "carrier",
+              header: "Carrier",
+              searchValue: (row) => row.provider || "livekit",
+              cell: (row) => <Badge variant="outline">{row.provider || "livekit"}</Badge>,
+            },
+            {
+              key: "status",
+              header: "Status",
+              searchValue: (row) => row.connection_status || row.status,
+              cell: (row) => <StatusBadge status={row.connection_status || row.status} />,
+            },
+            {
+              key: "numbers",
+              header: "Numbers",
+              searchValue: (row) => row.dids.join(" "),
+              cell: (row) => row.dids.join(", ") || "—",
+            },
+            {
+              key: "actions",
+              header: "",
+              cell: (row) => (
+                <Button variant="outline" size="sm" onClick={() => void disable(row.id)}>
+                  Disable
+                </Button>
+              ),
+            },
+          ]}
+        />
+      </div>
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>WhatsApp</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Number ID</TableHead>
-            <TableHead>Webhook</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {whatsapp.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={4} className="text-muted-foreground">
-                No WhatsApp voice connections yet.
-              </TableCell>
-            </TableRow>
-          ) : (
-            whatsapp.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>
+      <div className="space-y-3">
+        <h2 className="text-sm font-semibold">Inbound numbers</h2>
+        <ListShell
+          rows={trunks.flatMap((trunk) =>
+            (trunk.did_records ?? []).map((did) => ({ ...did, trunk_name: trunk.name })),
+          )}
+          searchPlaceholder="Search numbers…"
+          emptyTitle="No numbers yet"
+          emptyDescription="Attach a DID to a trunk, then bind a published agent (simple) or an optional workflow."
+          columns={[
+            {
+              key: "e164",
+              header: "Number",
+              sticky: true,
+              searchValue: (row) => row.e164,
+              cell: (row) => <span className="font-mono text-sm">{row.e164}</span>,
+            },
+            {
+              key: "trunk",
+              header: "Trunk",
+              searchValue: (row) => row.trunk_name,
+              cell: (row) => row.trunk_name,
+            },
+            {
+              key: "mode",
+              header: "Answered by",
+              searchValue: (row) => (row.workflow_definition_id ? "orchestrated" : "simple"),
+              cell: (row) => (
+                <Badge variant="outline">
+                  {row.workflow_definition_id ? "Workflow" : row.voice_agent_version_id ? "Voice agent" : "Nothing yet"}
+                </Badge>
+              ),
+            },
+            {
+              key: "agent",
+              header: "Voice agent",
+              searchValue: (row) => agentNames.get(row.voice_agent_version_id ?? "") || "",
+              cell: (row) =>
+                row.voice_agent_version_id ? (
+                  (agentNames.get(row.voice_agent_version_id) ?? "Published agent")
+                ) : (
+                  <span className="text-amber-700 dark:text-amber-400">Not assigned. Calls won’t be answered.</span>
+                ),
+            },
+            {
+              key: "actions",
+              header: "",
+              cell: (row) => (
+                <Button variant={row.voice_agent_version_id || row.workflow_definition_id ? "outline" : "default"} size="sm" onClick={() => setRoutingDid(row.id)}>
+                  {row.voice_agent_version_id || row.workflow_definition_id ? "Change" : "Assign agent"}
+                </Button>
+              ),
+            },
+          ]}
+        />
+      </div>
+
+      <div className="space-y-3">
+        <h2 className="text-sm font-semibold">WhatsApp voice</h2>
+        <ListShell
+          rows={whatsapp}
+          searchPlaceholder="Search WhatsApp connections…"
+          emptyTitle="No WhatsApp voice connections"
+          emptyDescription="Connect WhatsApp Business voice above when it is enabled for this workspace."
+          columns={[
+            {
+              key: "name",
+              header: "WhatsApp",
+              sticky: true,
+              searchValue: (row) => `${row.name} ${row.display_e164}`,
+              cell: (row) => (
+                <span>
                   {row.name}
                   {row.display_e164 ? (
                     <span className="text-muted-foreground block text-xs">{row.display_e164}</span>
                   ) : null}
-                </TableCell>
-                <TableCell>
-                  <Badge variant="outline">{row.status}</Badge>
-                </TableCell>
-                <TableCell className="font-mono text-xs">{row.whatsapp_phone_number_id}</TableCell>
-                <TableCell>
-                  <code className="break-all text-xs">{row.webhook_url}</code>
-                </TableCell>
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+                </span>
+              ),
+            },
+            {
+              key: "status",
+              header: "Status",
+              searchValue: (row) => row.status,
+              cell: (row) => <StatusBadge status={row.status} />,
+            },
+            {
+              key: "number",
+              header: "Number ID",
+              searchValue: (row) => row.whatsapp_phone_number_id,
+              cell: (row) => (
+                <span className="font-mono text-xs">{row.whatsapp_phone_number_id}</span>
+              ),
+            },
+            {
+              key: "webhook",
+              header: "Webhook",
+              searchValue: (row) => row.webhook_url,
+              cell: (row) => <code className="break-all text-xs">{row.webhook_url}</code>,
+            },
+          ]}
+        />
+      </div>
 
+      <RoutingDialog
+        open={routingDid !== null}
+        onOpenChange={(open) => !open && setRoutingDid(null)}
+        title="Who answers this number?"
+        description="Pick a published voice agent to answer calls directly, or a workflow if you need steps like ID checks and approvals first."
+        busy={routingBusy}
+        onSave={routeDid}
+      />
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
     </main>
   );

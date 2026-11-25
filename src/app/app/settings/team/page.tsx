@@ -4,8 +4,8 @@ import { Check, Copy, Mail, Shield, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionDialog, Toast } from "@/components/action-dialog";
+import { PlanGate } from "@/components/console/plan-gate";
 import { PageHeader } from "@/components/page-header";
-import { SettingsNav } from "@/components/settings-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -50,6 +50,9 @@ export default function TeamPage() {
   const [remove, setRemove] = useState<MembershipRecord | null>(null);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -71,6 +74,8 @@ export default function TeamPage() {
 
   async function invite() {
     setError("");
+    setInviteError("");
+    setInviting(true);
     try {
       const created = await tenantApi<MembershipRecord>("/organisations/me/users/invite", {
         method: "POST",
@@ -83,12 +88,19 @@ export default function TeamPage() {
       setInviteOpen(false);
       setEmail("");
       setFullName("");
+      setEmailTouched(false);
       setToast(link ? "Invitation created. Copy the link — it is shown once." : "Invitation updated.");
       await load();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not invite that person.");
+      // Keep the dialog open and show the reason where the user is looking.
+      setInviteError(caught instanceof ApiError ? caught.message : "Could not invite that person.");
+    } finally {
+      setInviting(false);
     }
   }
+
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const seatsBlocked = /no available seats|upgrade the plan/i.test(inviteError);
 
   async function suspend() {
     if (!remove) return;
@@ -105,24 +117,29 @@ export default function TeamPage() {
 
   async function copyLink() {
     if (!inviteLink) return;
-    await navigator.clipboard.writeText(inviteLink);
-    setToast("Invite link copied.");
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setToast("Invite link copied.");
+    } catch {
+      // Clipboard access can be denied (unfocused tab, permissions). Say so instead of failing silently.
+      setToast("Couldn’t copy automatically. Select the link above and copy it.");
+    }
   }
 
   return (
     <main className="space-y-6">
       <PageHeader
         title="Team & roles"
+        eyebrow="Settings"
         description="Invite colleagues and control what each role can access."
         actions={
           canManage ? (
-            <Button onClick={() => setInviteOpen(true)}>
+            <Button variant="brand" size="sm" onClick={() => setInviteOpen(true)}>
               <UserPlus size={14} /> Invite member
             </Button>
           ) : null
         }
       />
-      <SettingsNav />
 
       {!canManage ? (
         <p className="text-muted-foreground text-sm">
@@ -245,7 +262,7 @@ export default function TeamPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+      <Dialog open={inviteOpen} onOpenChange={(open) => { setInviteOpen(open); if (!open) setInviteError(""); }}>
         <DialogContent>
           <DialogHeader>
             <span className="bg-brand/10 text-brand mb-1 grid size-10 place-items-center rounded-xl">
@@ -258,7 +275,7 @@ export default function TeamPage() {
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="invite-name">Full name</Label>
+              <Label htmlFor="invite-name">Full name <span aria-hidden className="text-destructive">*</span></Label>
               <Input
                 id="invite-name"
                 value={fullName}
@@ -267,13 +284,21 @@ export default function TeamPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="invite-email">Email address</Label>
+              <Label htmlFor="invite-email">Email address <span aria-hidden className="text-destructive">*</span></Label>
               <Input
                 id="invite-email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
+                onBlur={() => setEmailTouched(true)}
+                aria-invalid={emailTouched && !emailValid}
+                aria-describedby="invite-email-error"
                 placeholder="name@company.com"
               />
+              {emailTouched && !emailValid ? (
+                <p id="invite-email-error" role="alert" className="text-destructive text-xs">
+                  Enter a valid email address, like name@company.com.
+                </p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label>Role</Label>
@@ -294,12 +319,22 @@ export default function TeamPage() {
               </Select>
             </div>
           </div>
+          {seatsBlocked ? (
+            <PlanGate
+              compact
+              title="Your plan has no free seats"
+              description="Every teammate takes a seat. Upgrade your plan to invite more people, or remove a pending invitation."
+              ctaLabel="Upgrade plan"
+            />
+          ) : inviteError ? (
+            <p role="alert" className="text-destructive text-sm">{inviteError}</p>
+          ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setInviteOpen(false)}>
               Cancel
             </Button>
-            <Button disabled={!email.includes("@") || !fullName.trim()} onClick={() => void invite()}>
-              Create invitation
+            <Button disabled={!emailValid || !fullName.trim() || inviting} onClick={() => void invite()}>
+              {inviting ? "Sending…" : "Create invitation"}
             </Button>
           </DialogFooter>
         </DialogContent>

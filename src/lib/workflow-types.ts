@@ -2,6 +2,7 @@ import type { Edge, Node } from "@xyflow/react";
 
 export type NodeKind =
   | "trigger"
+  | "agent"
   | "question"
   | "verify"
   | "condition"
@@ -23,18 +24,193 @@ export interface NodeKindMeta {
 }
 
 export const nodeKinds: NodeKindMeta[] = [
-  { kind: "trigger", label: "Trigger", group: "Flow", description: "Starts the workflow", color: "#e88c61", glyph: "▶" },
-  { kind: "question", label: "Ask a question", group: "Conversation", description: "Collect customer input", color: "#586d8a", glyph: "?" },
-  { kind: "verify", label: "Verify identity", group: "Conversation", description: "Approved verification step", color: "#4d8a68", glyph: "✓" },
-  { kind: "condition", label: "Branch condition", group: "Logic", description: "Split the path on a rule", color: "#8d754c", glyph: "⋔" },
+  { kind: "trigger", label: "Trigger", group: "Flow", description: "Start on an inbound call, message, campaign dial, or completed interaction", color: "#e88c61", glyph: "▶" },
+  { kind: "agent", label: "Agent session", group: "Conversation", description: "Run a published agent until exit guards", color: "#586d8a", glyph: "A" },
+  { kind: "question", label: "Ask a question", group: "Conversation", description: "Single-prompt wait (prefer Agent)", color: "#586d8a", glyph: "?" },
+  { kind: "verify", label: "Verify identity", group: "Conversation", description: "Prefer agent ID&V tools unless wired", color: "#4d8a68", glyph: "✓" },
+  { kind: "condition", label: "Branch condition", group: "Logic", description: "Split on true/false edge labels", color: "#8d754c", glyph: "⋔" },
   { kind: "timer", label: "Wait", group: "Logic", description: "Pause on a durable timer", color: "#8d754c", glyph: "◷" },
-  { kind: "jev", label: "Jev branch", group: "Logic", description: "Continue, handoff, or fallback", color: "#8d754c", glyph: "J" },
+  { kind: "jev", label: "Decide next step", group: "Logic", description: "Route to continue, hand off, or fallback", color: "#8d754c", glyph: "◇" },
   { kind: "action", label: "Run approved action", group: "Actions", description: "Use a safe operation", color: "#6c6089", glyph: "⚙" },
   { kind: "approval", label: "Wait for approval", group: "Actions", description: "Pause until a person decides", color: "#6c6089", glyph: "⚑" },
-  { kind: "human", label: "Offer human support", group: "Actions", description: "Hand off with full context", color: "#4a5fa0", glyph: "☺" },
+  { kind: "human", label: "Escalate to queue", group: "Actions", description: "Real queue handoff with context", color: "#4a5fa0", glyph: "☺" },
   { kind: "subgraph", label: "Subgraph", group: "Actions", description: "No subgraph runtime is configured", color: "#6c6089", glyph: "⧉" },
   { kind: "end", label: "End", group: "Flow", description: "Complete the workflow", color: "#55a178", glyph: "■" },
 ];
+
+export type ConfigOption = { value: string; label: string };
+
+export type ConfigFieldControl = "text" | "select" | "multi" | "resource";
+
+export interface ConfigFieldDef {
+  key: string;
+  label: string;
+  placeholder?: string;
+  control?: ConfigFieldControl;
+  options?: ConfigOption[];
+  /** Load choices from tenant data (published agents or queues). */
+  resource?: "agent_version" | "queue";
+  /** Allow typing a value that is not in the fixed options list. */
+  allowCustom?: boolean;
+}
+
+export const TRIGGER_EVENT_OPTIONS: ConfigOption[] = [
+  { value: "inbound.voice", label: "Inbound voice call" },
+  { value: "inbound.message", label: "Inbound message" },
+  { value: "campaign.dial", label: "Campaign dial" },
+  { value: "interaction.completed", label: "Interaction completed" },
+];
+
+export const AGENT_CHANNEL_OPTIONS: ConfigOption[] = [
+  { value: "voice", label: "Voice" },
+  { value: "digital", label: "Messaging" },
+];
+
+export const AGENT_EXIT_OPTIONS: ConfigOption[] = [
+  { value: "end_interaction", label: "Conversation ended" },
+  { value: "handoff", label: "Handed off to human" },
+  { value: "fallback", label: "Fallback" },
+  { value: "max_turns", label: "Max turns reached" },
+  { value: "idle_timeout", label: "Idle timeout" },
+];
+
+export const VERIFY_METHOD_OPTIONS: ConfigOption[] = [
+  { value: "otp", label: "One-time passcode" },
+  { value: "account_last4", label: "Account last 4 digits" },
+  { value: "dob", label: "Date of birth" },
+  { value: "custom", label: "Custom / agent tools" },
+];
+
+export const END_OUTCOME_OPTIONS: ConfigOption[] = [
+  { value: "resolved", label: "Resolved" },
+  { value: "escalated", label: "Escalated" },
+  { value: "abandoned", label: "Abandoned" },
+  { value: "failed", label: "Failed" },
+];
+
+export const EDGE_LABEL_OPTIONS: ConfigOption[] = [
+  { value: "true", label: "true" },
+  { value: "false", label: "false" },
+  { value: "fallback", label: "fallback" },
+  { value: "continue", label: "continue" },
+  { value: "handoff", label: "handoff" },
+  { value: "end_interaction", label: "end_interaction" },
+  { value: "max_turns", label: "max_turns" },
+  { value: "idle_timeout", label: "idle_timeout" },
+  { value: "rejected", label: "rejected" },
+  { value: "error", label: "error" },
+];
+
+export function edgeLabelOptionsFor(kind?: NodeKind | null): ConfigOption[] {
+  if (kind === "condition") {
+    return [
+      { value: "true", label: "true" },
+      { value: "false", label: "false" },
+    ];
+  }
+  if (kind === "agent") {
+    return AGENT_EXIT_OPTIONS.map((option) => ({
+      value: option.value,
+      label: option.value,
+    }));
+  }
+  if (kind === "jev") {
+    return [
+      { value: "continue", label: "continue" },
+      { value: "handoff", label: "handoff" },
+      { value: "fallback", label: "fallback" },
+    ];
+  }
+  if (kind === "approval") {
+    return [
+      { value: "rejected", label: "rejected" },
+      { value: "", label: "(approved / default)" },
+    ];
+  }
+  if (kind === "action") {
+    return [
+      { value: "error", label: "error" },
+      { value: "fallback", label: "fallback" },
+    ];
+  }
+  return EDGE_LABEL_OPTIONS;
+}
+
+export const kindConfigFields: Record<NodeKind, ConfigFieldDef[]> = {
+  trigger: [
+    {
+      key: "event",
+      label: "Starting event",
+      control: "select",
+      options: TRIGGER_EVENT_OPTIONS,
+    },
+    { key: "filter", label: "Filter expression (optional)", placeholder: "state.amount <= 10000" },
+  ],
+  agent: [
+    {
+      key: "agent_version_id",
+      label: "Published agent",
+      control: "resource",
+      resource: "agent_version",
+    },
+    {
+      key: "channel",
+      label: "Channel",
+      control: "select",
+      options: AGENT_CHANNEL_OPTIONS,
+    },
+    {
+      key: "exit_on",
+      label: "Exit when",
+      control: "multi",
+      options: AGENT_EXIT_OPTIONS,
+    },
+    { key: "max_turns", label: "Max turns (optional)", placeholder: "20" },
+    { key: "idle_seconds", label: "Idle seconds (optional)", placeholder: "120" },
+    { key: "outcome_key", label: "Outcome state key (optional)", placeholder: "disposition" },
+  ],
+  question: [{ key: "prompt", label: "Question prompt" }],
+  verify: [
+    {
+      key: "method",
+      label: "Verification method",
+      control: "select",
+      options: VERIFY_METHOD_OPTIONS,
+      allowCustom: true,
+    },
+  ],
+  condition: [
+    { key: "expression", label: "Condition expression", placeholder: "state.amount <= 10000" },
+  ],
+  action: [
+    { key: "operation", label: "Operation" },
+    { key: "policy", label: "Policy" },
+  ],
+  human: [
+    {
+      key: "queue",
+      label: "Queue",
+      control: "resource",
+      resource: "queue",
+    },
+  ],
+  timer: [{ key: "seconds", label: "Seconds", placeholder: "30" }],
+  approval: [
+    { key: "action", label: "Action code" },
+    { key: "amount", label: "Amount" },
+  ],
+  jev: [{ key: "prompt", label: "What should this decision consider?" }],
+  subgraph: [{ key: "name", label: "Name" }],
+  end: [
+    {
+      key: "outcome",
+      label: "End outcome",
+      control: "select",
+      options: END_OUTCOME_OPTIONS,
+      allowCustom: true,
+    },
+  ],
+};
 
 export function nodeKindMeta(kind: NodeKind): NodeKindMeta {
   return nodeKinds.find((meta) => meta.kind === kind) ?? nodeKinds[0];
@@ -81,6 +257,17 @@ export interface WorkflowRunRecord {
 export interface ValidationIssue {
   severity: "error" | "warning" | "info";
   message: string;
+  /** The step this problem belongs to, so the canvas can mark it. */
+  nodeId?: string;
+}
+
+/**
+ * Which canvas steps does an issue belong to? Local checks carry a nodeId; server messages
+ * quote the step label (e.g. `Agent node "Agent session" needs…`), so match on that.
+ */
+export function issueNodeIds(issue: ValidationIssue, nodes: WorkflowNode[]): string[] {
+  if (issue.nodeId) return [issue.nodeId];
+  return nodes.filter((node) => node.data.label && issue.message.includes(`"${node.data.label}"`)).map((node) => node.id);
 }
 
 export function validateWorkflow(nodes: WorkflowNode[], edges: Edge[]): ValidationIssue[] {
@@ -96,8 +283,8 @@ export function validateWorkflow(nodes: WorkflowNode[], edges: Edge[]): Validati
   const trigger = nodes.find((node) => node.data.kind === "trigger");
   const ends = nodes.filter((node) => node.data.kind === "end");
 
-  if (!trigger) issues.push({ severity: "error", message: "Workflow needs a trigger node." });
-  if (ends.length === 0) issues.push({ severity: "error", message: "Workflow needs at least one end node." });
+  if (!trigger) issues.push({ severity: "error", message: "Add a Trigger. It’s the step that starts the workflow." });
+  if (ends.length === 0) issues.push({ severity: "error", message: "Add an End step so the workflow knows when it’s finished." });
 
   const cycles = findCycles(adjacency);
   cycles.forEach((cycle) => issues.push({ severity: "error", message: `Cycle detected: ${cycle.join(" → ")} → ${cycle[0]}.` }));
@@ -105,15 +292,45 @@ export function validateWorkflow(nodes: WorkflowNode[], edges: Edge[]): Validati
   if (trigger) {
     const reachable = reachFrom(trigger.id, adjacency);
     const orphans = ids.filter((id) => id !== trigger.id && !reachable.has(id));
-    if (orphans.length > 0) issues.push({ severity: "warning", message: `${orphans.length} node(s) unreachable from the trigger.` });
+    orphans.forEach((id) => {
+      const node = nodes.find((item) => item.id === id);
+      issues.push({ severity: "warning", nodeId: id, message: `"${node?.data.label ?? id}" can’t be reached from the trigger, so it will never run. Connect it, or delete it.` });
+    });
     const reachableEnd = ends.some((end) => reachable.has(end.id));
     if (ends.length > 0 && !reachableEnd) issues.push({ severity: "error", message: "No end node is reachable from the trigger." });
     nodes.filter((node) => node.data.kind !== "end" && reachable.has(node.id)).forEach((node) => {
-      if ((adjacency.get(node.id) ?? []).length === 0) issues.push({ severity: "warning", message: `"${node.data.label}" has no outgoing connection.` });
+      if ((adjacency.get(node.id) ?? []).length === 0) issues.push({ severity: "warning", nodeId: node.id, message: `"${node.data.label}" isn’t connected to a next step. Drag from its right-hand dot to another step.` });
     });
   }
 
   if (edges.some((edge) => !idSet.has(edge.source) || !idSet.has(edge.target))) issues.push({ severity: "warning", message: "Some connections reference missing nodes." });
+
+  const labeled = new Map<string, Set<string>>();
+  ids.forEach((id) => labeled.set(id, new Set()));
+  edges.forEach((edge) => {
+    if (!idSet.has(edge.source)) return;
+    const label = String(edge.label || "").trim();
+    if (label) labeled.get(edge.source)?.add(label);
+  });
+  nodes
+    .filter((node) => node.data.kind === "agent")
+    .forEach((node) => {
+      const outs = labeled.get(node.id) ?? new Set();
+      if (!outs.has("fallback")) {
+        issues.push({
+          severity: "error",
+          nodeId: node.id,
+          message: `"${node.data.label}" needs a "fallback" path for when the agent can’t continue. Click a line leaving it and name it "fallback".`,
+        });
+      }
+      if (!(node.data.config.agent_version_id || "").trim()) {
+        issues.push({
+          severity: "error",
+          nodeId: node.id,
+          message: `"${node.data.label}" needs a published agent. Pick one in the panel on the right.`,
+        });
+      }
+    });
 
   if (issues.length === 0) issues.push({ severity: "info", message: "No structural problems found in this draft." });
   return issues;

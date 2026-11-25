@@ -77,28 +77,40 @@ export function ActionDialog({
             {confirmLabel}
           </Button>
         </DialogFooter>
-        <p className="text-muted-foreground text-center text-xs">
-          Preview only — no backend action will be performed.
-        </p>
       </DialogContent>
     </Dialog>
   );
 }
 
-export function Toast({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+export function Toast({
+  message,
+  onDismiss,
+  tone = "success",
+}: {
+  message: string;
+  onDismiss: () => void;
+  tone?: "success" | "error";
+}) {
   useEffect(() => {
     const timer = window.setTimeout(onDismiss, 5000);
     return () => window.clearTimeout(timer);
   }, [message, onDismiss]);
 
+  const error = tone === "error";
+
   return (
     <div
-      aria-live="polite"
-      className="bg-card text-card-foreground fixed right-4 bottom-4 z-[60] flex max-w-sm items-start gap-3 rounded-xl border border-border px-4 py-3 shadow-lg"
-      role="status"
+      aria-live={error ? "assertive" : "polite"}
+      className="bg-card text-card-foreground fixed top-16 left-1/2 z-[60] w-[calc(100%-2rem)] -translate-x-1/2 flex max-w-sm items-start gap-3 rounded-xl border border-border px-4 py-3 shadow-lg"
+      role={error ? "alert" : "status"}
     >
-      <span className="bg-brand/10 text-brand mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg">
-        <Check size={15} />
+      <span
+        className={cn(
+          "mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg",
+          error ? "bg-destructive/10 text-destructive" : "bg-brand/10 text-brand",
+        )}
+      >
+        {error ? <AlertTriangle size={15} /> : <Check size={15} />}
       </span>
       <span className="flex-1 text-sm leading-snug">{message}</span>
       <button

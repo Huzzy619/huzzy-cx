@@ -19,10 +19,8 @@ import { useEffect, useState } from "react";
 
 import { Brand } from "@/components/brand";
 import { CommandPalette } from "@/components/command-palette";
-import { IncomingOffer } from "@/components/incoming-offer";
-import { InterventionBanner } from "@/components/intervention-banner";
+import { InterventionStrip } from "@/components/intervention-strip";
 import { NotificationsPopover } from "@/components/notifications-popover";
-import { SoftphoneDock } from "@/components/softphone-dock";
 import { ThemeToggle } from "@/components/theme/toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +35,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { WrapUpDrawer } from "@/components/wrap-up-drawer";
 import {
   breadcrumbSegments,
   navByPersona,
@@ -186,15 +183,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <div className="bg-brand/5 text-muted-foreground flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] md:px-5">
-          <Badge variant="secondary" className="rounded-md px-1.5 py-0 text-[10px] font-semibold tracking-wide">
-            LIVE + GAPS
-          </Badge>
-          <span className="truncate">
-            Auth, team, designer, billing, telephony, developer and ops lists use the live API.
-            Compliance and some insight pages are not wired yet and show empty states.
-          </span>
-        </div>
+        <InterventionStrip />
 
         <div className="min-h-0 flex-1 overflow-auto p-4 md:p-6">
           {allowed ? children : <PersonaGate persona={persona} />}
@@ -206,10 +195,6 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         onClose={() => setPaletteOpen(false)}
         persona={persona}
       />
-      <InterventionBanner />
-      <SoftphoneDock />
-      <WrapUpDrawer />
-      <IncomingOffer />
     </div>
   );
 }
@@ -309,6 +294,7 @@ function SidebarBody({
                   <Link
                     key={href}
                     href={href}
+                    aria-current={active ? "page" : undefined}
                     onClick={onNavigate}
                     className={cn(
                       "text-muted-foreground hover:bg-accent hover:text-foreground flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] font-medium transition-colors",
@@ -330,20 +316,10 @@ function SidebarBody({
       </div>
 
       <div className="mt-auto shrink-0 space-y-2 border-t border-border p-2">
-        <div className="text-muted-foreground flex items-center gap-2 px-2 py-1 text-[11px]">
-          <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
-          <span className="flex-1 truncate">All systems operational</span>
-          <span
-            className="bg-muted grid size-4 place-items-center rounded-full text-[9px] font-semibold"
-            title="Status"
-          >
-            i
-          </span>
-        </div>
-
         <DropdownMenu open={profileOpen} onOpenChange={setProfileOpen}>
           <DropdownMenuTrigger asChild>
             <Button
+              data-cy="profile-menu"
               variant="ghost"
               className="h-auto w-full justify-start gap-2.5 px-2 py-2 font-normal"
               aria-expanded={profileOpen}
@@ -388,6 +364,7 @@ function SidebarBody({
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem
+              data-cy="sign-out"
               onSelect={() => {
                 setProfileOpen(false);
                 onSignOut();

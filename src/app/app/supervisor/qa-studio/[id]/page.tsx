@@ -1,162 +1,173 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { ActionDialog, Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { tenantApi, tenantPage } from "@/lib/api";
+import { StatusBadge } from "@/components/console/list-shell";
+import { humanize } from "@/lib/format";
 import { maskPII } from "@/lib/pii";
-import { qaEvaluations, qaScorecard, qaTranscript } from "@/lib/supervisor-data";
+import { isPlaceholderScore, rubricLabel, scoreTone, type Evaluation } from "@/lib/qa";
 import { cn } from "@/lib/utils";
+
+
+type Transcript = {
+  id: string;
+  format: string;
+  status: string;
+  word_count: number;
+  text?: string;
+};
 
 export default function QaEvaluationPage() {
   const params = useParams<{ id: string }>();
-  const evaluation = qaEvaluations.find((item) => item.id === params.id) ?? qaEvaluations[0];
-  const [scores, setScores] = useState<number[]>(qaScorecard.map((item) => item.awarded));
-  const [note, setNote] = useState("");
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [toast, setToast] = useState("");
+  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
+  const [transcripts, setTranscripts] = useState<Transcript[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
-  const total = useMemo(() => qaScorecard.reduce((sum, item) => sum + item.points, 0), []);
-  const awarded = scores.reduce((sum, value) => sum + value, 0);
-  const percent = Math.round((awarded / total) * 100);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const rows = await tenantPage<Evaluation>("/interactions/quality?page_size=100");
+        const match = rows.find((row) => row.id === params.id) || null;
+        if (!match) {
+          if (!cancelled) {
+            setEvaluation(null);
+            setError("Evaluation not found.");
+          }
+          return;
+        }
+        if (!cancelled) {
+          setEvaluation(match);
+          setError("");
+        }
+        try {
+          const lines = await tenantApi<Transcript[]>(
+            `/interactions/${match.interaction_id}/transcripts`,
+          );
+          if (!cancelled) setTranscripts(Array.isArray(lines) ? lines : []);
+        } catch {
+          if (!cancelled) setTranscripts([]);
+        }
+      } catch {
+        if (!cancelled) setError("Could not load evaluation.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [params.id]);
 
   return (
     <main className="space-y-6">
-      <div>
-        <Button variant="ghost" size="sm" className="text-muted-foreground -ml-2 mb-2 w-fit" asChild>
-          <Link href="/app/supervisor/qa-studio">
-            <ArrowLeft size={14} /> QA Studio
-          </Link>
-        </Button>
-        <PageHeader
-          className="mb-0"
-          title={evaluation.customer}
-          description={`${evaluation.agent} · ${evaluation.queue} · ${evaluation.date}`}
-          actions={
-            <Card className="gap-0 py-3">
-              <CardContent className="flex flex-col items-end px-4">
-                <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
-                  Score
-                </span>
-                <span className="text-2xl font-semibold tabular-nums">{percent}%</span>
-                <span className="text-muted-foreground text-xs">
-                  {awarded} / {total} points
-                </span>
+      <Button variant="ghost" size="sm" className="text-muted-foreground -ml-2 w-fit" asChild>
+        <Link href="/app/supervisor/qa-studio">
+          <ArrowLeft size={14} /> Quality reviews
+        </Link>
+      </Button>
+
+      {loading ? (
+        <p className="text-muted-foreground text-sm">Loading…</p>
+      ) : error || !evaluation ? (
+        <PageHeader title="Evaluation not found" description={error || "This evaluation is not available."} />
+      ) : (
+        <>
+          <PageHeader
+            eyebrow="Quality review"
+            title={evaluation.customer_name || "Unknown caller"}
+            description={`${rubricLabel(evaluation.rubric_key)} · ${humanize(evaluation.channel)} conversation`}
+            actions={
+              <div className="flex items-center gap-2">
+                <StatusBadge status={evaluation.status} />
+                {isPlaceholderScore(evaluation) ? (
+                  <Badge variant="outline" className="text-muted-foreground">Not scored yet</Badge>
+                ) : (
+                  <>
+                    <span className="text-2xl font-semibold tabular-nums">{evaluation.total_score}</span>
+                    <Badge variant="outline" className={scoreTone(evaluation.total_score).className}>
+                      {scoreTone(evaluation.total_score).label}
+                    </Badge>
+                  </>
+                )}
+              </div>
+            }
+          />
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Transcript</CardTitle>
+                <CardDescription>Redacted conversation for this interaction</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {transcripts.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">No transcript available yet.</p>
+                ) : (
+                  transcripts.map((line) => (
+                    <div key={line.id} className={cn("rounded-lg border bg-muted/40 px-3 py-2.5")}>
+                      <div className="text-muted-foreground mb-1 flex items-center gap-2 text-[11px]">
+                        <span className="font-semibold tracking-wide uppercase">{line.format}</span>
+                        <span>{line.status}</span>
+                        <span className="tabular-nums">{line.word_count} words</span>
+                      </div>
+                      <p className="text-sm leading-relaxed whitespace-pre-wrap">
+                        {maskPII(line.text || "") || "Transcript text not available."}
+                      </p>
+                    </div>
+                  ))
+                )}
               </CardContent>
             </Card>
-          }
-        />
-      </div>
 
-      {evaluation.flags.length > 0 ? (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <span>
-            Flagged for {evaluation.flags.join(", ").toLowerCase()} — review the transcript
-            carefully.
-          </span>
-        </div>
-      ) : null}
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Transcript</CardTitle>
-            <CardDescription>Redacted preview of the conversation</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {qaTranscript.map((line, index) => (
-              <div
-                key={index}
-                className={cn(
-                  "rounded-lg border px-3 py-2.5",
-                  line.speaker === "Agent" ? "bg-muted/40" : "bg-background",
+            <Card>
+              <CardHeader>
+                <CardTitle>Score</CardTitle>
+                <CardDescription>How the conversation scored on each part of the rubric</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-sm">
+                {isPlaceholderScore(evaluation) ? (
+                  <p className="text-muted-foreground">
+                    Automatic scoring hasn’t run for this conversation yet, so there is no breakdown to show.
+                  </p>
+                ) : (
+                  <ul className="space-y-3">
+                    {Object.entries(evaluation.score_breakdown ?? {}).map(([name, value]) => {
+                      const max = 20;
+                      const pct = Math.min(100, Math.round((value / max) * 100));
+                      return (
+                        <li key={name} className="space-y-1">
+                          <div className="flex justify-between gap-3">
+                            <span>{name}</span>
+                            <span className="font-medium tabular-nums">{value}/{max}</span>
+                          </div>
+                          <div className="bg-muted h-2 overflow-hidden rounded-full" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max} aria-label={name}>
+                            <div className={cn("h-full rounded-full", pct >= 85 ? "bg-emerald-500" : pct >= 70 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${pct}%` }} />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
-              >
-                <div className="text-muted-foreground mb-1 flex items-center gap-2 text-[11px]">
-                  <span className="font-mono">{line.time}</span>
-                  <span className="font-semibold tracking-wide uppercase">{line.speaker}</span>
-                </div>
-                <p className="text-sm leading-relaxed">{maskPII(line.text)}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Scorecard</CardTitle>
-            <CardDescription>Adjust each category, then submit</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            {qaScorecard.map((item, index) => (
-              <div key={item.category} className="space-y-2">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="font-medium">{item.category}</span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {scores[index]} / {item.points}
-                  </span>
-                </div>
-                <input
-                  aria-label={item.category}
-                  type="range"
-                  min={0}
-                  max={item.points}
-                  value={scores[index]}
-                  className="accent-brand w-full"
-                  onChange={(event) =>
-                    setScores((prev) =>
-                      prev.map((value, i) => (i === index ? Number(event.target.value) : value)),
-                    )
-                  }
-                />
-              </div>
-            ))}
-
-            <div className="space-y-2">
-              <Label htmlFor="coaching-note">Coaching note</Label>
-              <Textarea
-                id="coaching-note"
-                aria-label="Coaching note"
-                rows={3}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="Feedback for the agent…"
-              />
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setScores(qaScorecard.map((item) => item.awarded))}
-              >
-                Reset
-              </Button>
-              <Button onClick={() => setDialogOpen(true)}>
-                <Check size={14} /> Submit evaluation
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <ActionDialog
-        open={dialogOpen}
-        title="Submit this evaluation?"
-        description={`${evaluation.customer} · ${percent}% score`}
-        consequence="The agent will be notified with your coaching note. In this preview nothing is saved or sent."
-        confirmLabel="Submit evaluation"
-        onConfirm={() => setToast("Evaluation submitted locally in this preview.")}
-        onClose={() => setDialogOpen(false)}
-      />
-      {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
+                <Button variant="outline" size="sm" asChild>
+                  <Link href={`/app/interactions/${evaluation.interaction_id}`}>
+                    Open full conversation
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      )}
     </main>
   );
 }

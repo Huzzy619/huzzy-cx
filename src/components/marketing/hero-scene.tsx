@@ -19,7 +19,7 @@ export function HeroScene() {
       />
 
       {/* Readability scrim for copy on the left */}
-      <div className="absolute inset-y-0 left-0 w-full bg-[linear-gradient(90deg,#0f181d_0%,#0f181d_34%,transparent_62%)] max-md:bg-[linear-gradient(180deg,#0f181d_0%,#0f181d_38%,rgba(15,24,29,0.72)_52%,transparent_78%)]" />
+      <div className="absolute inset-y-0 left-0 w-full bg-[linear-gradient(90deg,#0f181d_0%,#0f181d_30%,transparent_52%)] max-md:bg-[linear-gradient(180deg,#0f181d_0%,#0f181d_38%,rgba(15,24,29,0.72)_52%,transparent_78%)]" />
 
       {/* Full-bleed product plane — edge-to-edge, fades into the ink */}
       <div className="absolute inset-y-[12%] right-0 w-[min(78%,920px)] max-md:inset-x-[-6%] max-md:top-[48%] max-md:bottom-[-12%] max-md:w-auto max-md:opacity-55">
@@ -27,9 +27,9 @@ export function HeroScene() {
           className="animate-soft-float absolute inset-0 origin-center"
           style={{
             maskImage:
-              "linear-gradient(90deg, transparent 0%, black 18%, black 78%, transparent 100%), linear-gradient(180deg, transparent 0%, black 12%, black 88%, transparent 100%)",
+              "linear-gradient(90deg, transparent 0%, black 8%, black 82%, transparent 100%), linear-gradient(180deg, transparent 0%, black 12%, black 88%, transparent 100%)",
             WebkitMaskImage:
-              "linear-gradient(90deg, transparent 0%, black 18%, black 78%, transparent 100%), linear-gradient(180deg, transparent 0%, black 12%, black 88%, transparent 100%)",
+              "linear-gradient(90deg, transparent 0%, black 8%, black 82%, transparent 100%), linear-gradient(180deg, transparent 0%, black 12%, black 88%, transparent 100%)",
             maskComposite: "intersect",
             WebkitMaskComposite: "source-in",
           }}

@@ -8,3 +8,52 @@ export function formatWait(totalSeconds: number): string {
   if (totalSeconds < 60) return `${totalSeconds}s`;
   return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
 }
+
+/** "in_progress" -> "In progress". Use for any raw backend enum shown to people. */
+export function humanize(value: string | null | undefined): string {
+  if (!value) return "—";
+  const text = value.replace(/[_-]+/g, " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
+}
+
+/** Seconds -> "4m 51s" / "45s" / "1h 02m". */
+export function formatDuration(totalSeconds: number | null | undefined): string {
+  if (totalSeconds == null || Number.isNaN(totalSeconds)) return "—";
+  const seconds = Math.max(0, Math.round(totalSeconds));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+/** "5000.00" + "NGN" -> "₦5,000". Falls back to the code for other currencies. */
+export function formatMoney(amount: string | number | null | undefined, currency = "NGN"): string {
+  const value = typeof amount === "string" ? Number(amount) : amount;
+  if (value == null || Number.isNaN(value)) return "—";
+  try {
+    return new Intl.NumberFormat("en-NG", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: Number.isInteger(value) ? 0 : 2,
+    }).format(value);
+  } catch {
+    return `${currency} ${value.toLocaleString()}`;
+  }
+}
+
+export function formatDateTime(value: string | number | Date | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+/** "5 min ago", "3 h ago", "2 d ago". */
+export function timeAgo(value: string | number | Date | null | undefined): string {
+  if (!value) return "—";
+  const diff = Math.max(0, Date.now() - new Date(value).getTime()) / 1000;
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} h ago`;
+  return `${Math.floor(diff / 86400)} d ago`;
+}

@@ -3,6 +3,7 @@
 import { AlertTriangle, CheckCircle2, Info, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { PlanGate } from "@/components/console/plan-gate";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import {
   createPortalSession,
   errorText,
+  isPlanGated,
   getWebhookHealth,
   listWebhookEvents,
   relativeTime,
@@ -70,7 +72,7 @@ export default function WebhooksPage() {
         title="Webhooks"
         description="Manage endpoints, delivery attempts and replays. Signed with Standard Webhooks."
         actions={
-          <Button variant="outline" onClick={() => void mintPortal()} disabled={loadingPortal}>
+          <Button variant="outline" onClick={() => void mintPortal()} disabled={loadingPortal || isPlanGated(portalError)}>
             <RefreshCw size={13} /> Reload portal
           </Button>
         }
@@ -86,10 +88,18 @@ export default function WebhooksPage() {
         </div>
       ) : null}
 
-      <Card className="gap-0 overflow-hidden py-0">
+      {isPlanGated(portalError) ? (
+        <PlanGate
+          title="Webhooks aren’t available on your current plan"
+          description="Your workspace’s plan doesn’t currently include webhook delivery. Compare plans to see what’s included."
+          ctaLabel="See plans"
+        />
+      ) : null}
+
+      <Card className="gap-0 overflow-hidden py-0" hidden={isPlanGated(portalError)}>
         {portalError ? (
           <CardContent className="space-y-1 px-4 py-6 text-sm">
-            <p className="text-red-600">{portalError}</p>
+            <p role="alert" className="text-red-600">{portalError}</p>
           </CardContent>
         ) : portalUrl ? (
           <iframe

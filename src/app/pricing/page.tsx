@@ -6,72 +6,32 @@ import {
   Check,
   CreditCard,
   MessageSquare,
-  PhoneCall,
   Sparkles,
-  Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
+import { BillingPlan, formatBillingAmount } from "@/lib/billing";
 import { cn } from "@/lib/utils";
-
-const tiers = [
-  {
-    name: "Starter",
-    tagline: "For growing support teams getting started with voice AI.",
-    seat: { monthly: 45000, annual: 38000 },
-    features: [
-      "1 workspace · up to 10 agents",
-      "Voice AI + WhatsApp",
-      "Standard workflows",
-      "Email support",
-      "30-day interaction history",
-    ],
-    accent: false,
-  },
-  {
-    name: "Business",
-    tagline: "For omnichannel operations that need QA and governance.",
-    seat: { monthly: 78000, annual: 66000 },
-    features: [
-      "Up to 50 agents",
-      "All channels + SIP trunks",
-      "QA studio & four-eyes approvals",
-      "Interventions & coaching",
-      "Developer API & webhooks",
-      "90-day history",
-    ],
-    accent: true,
-  },
-  {
-    name: "Enterprise",
-    tagline: "For regulated, multi-workspace organisations at scale.",
-    seat: { monthly: 120000, annual: 102000 },
-    features: [
-      "Unlimited agents & workspaces",
-      "Dedicated data residency",
-      "SSO, SCIM & advanced RBAC",
-      "Custom retention & audit export",
-      "99.95% uptime SLA",
-      "Named customer success manager",
-    ],
-    accent: false,
-  },
-];
-
-const wallet = [
-  { icon: PhoneCall, label: "Voice minutes", unit: "per minute", price: "₦42" },
-  { icon: MessageSquare, label: "Messaging", unit: "per message", price: "₦18" },
-  { icon: Sparkles, label: "AI resolutions", unit: "per resolved conversation", price: "₦120" },
-  { icon: Users, label: "Extra seats", unit: "per seat / month", price: "₦38,000" },
-];
 
 export default function PricingPage() {
   const [annual, setAnnual] = useState(true);
-  const naira = (value: number) => `₦${value.toLocaleString()}`;
+  const [plans, setPlans] = useState<BillingPlan[]>([]);
+  const [catalogError, setCatalogError] = useState("");
+
+  useEffect(() => {
+    api<BillingPlan[]>("/api/v1/plans")
+      .then(setPlans)
+      .catch(() => setCatalogError("Plan prices are temporarily unavailable."));
+  }, []);
+
+  const formatMoney = (cents: number, currency: string) =>
+    formatBillingAmount(cents, currency);
+  const tierNames = ["starter", "business", "enterprise"];
 
   return (
     <>
@@ -91,7 +51,7 @@ export default function PricingPage() {
               <em className="text-brand not-italic">your team.</em>
             </h1>
             <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-white/65">
-              Transparent seat licensing, billed on Lago, plus a prepaid usage wallet for minutes, messages and AI resolutions. Top up as you grow.
+              A workspace fee plus a monthly charge for each active seat. Plans and seat prices are loaded from our billing catalog.
             </p>
             <div className="mt-8 inline-flex rounded-lg border border-white/15 bg-white/5 p-1">
               <button
@@ -118,7 +78,7 @@ export default function PricingPage() {
               >
                 Annual{" "}
                 <em className="text-brand not-italic ml-1 text-xs font-bold">
-                  save ~20%
+                  save ~15%
                 </em>
               </button>
             </div>
@@ -126,61 +86,88 @@ export default function PricingPage() {
         </section>
 
         <section className="mx-auto max-w-[1440px] px-[5%] py-16 lg:px-[7%] lg:py-20">
+          {catalogError ? (
+            <p role="alert" className="mb-6 text-center text-sm text-red-600">
+              {catalogError}
+            </p>
+          ) : null}
           <div className="grid gap-6 lg:grid-cols-3">
-            {tiers.map((tier) => (
+            {tierNames.map((tierName) => {
+              const tier = plans.find(
+                (plan) =>
+                  plan.tier === tierName &&
+                  plan.interval === (annual ? "yearly" : "monthly"),
+              );
+              const name =
+                tier?.name ??
+                tierName.charAt(0).toUpperCase() + tierName.slice(1);
+              const accent = tierName === "business";
+              return (
               <article
-                key={tier.name}
+                key={tierName}
                 className={cn(
                   "relative flex flex-col rounded-2xl border p-7 sm:p-8",
-                  tier.accent
+                  accent
                     ? "border-[#17232b] bg-[#17232b] text-white shadow-[0_24px_60px_-30px_rgba(31,43,48,0.45)]"
                     : "border-border bg-card",
                 )}
               >
-                {tier.accent && (
+                {accent && (
                   <span className="bg-brand text-[#17232b] absolute -top-3 left-7 rounded-full px-3 py-1 font-mono text-[11px] font-semibold tracking-wide">
                     MOST POPULAR
                   </span>
                 )}
-                <h2 className="font-display text-2xl font-bold tracking-[-0.02em]">
-                  {tier.name}
-                </h2>
+                <h2 className="font-display text-2xl font-bold tracking-[-0.02em]">{name}</h2>
                 <p
                   className={cn(
                     "mt-2 text-sm leading-relaxed",
-                    tier.accent ? "text-white/65" : "text-muted-foreground",
+                    accent ? "text-white/65" : "text-muted-foreground",
                   )}
                 >
-                  {tier.tagline}
+                  {tier
+                    ? tier.max_seats === null
+                      ? "No plan seat limit"
+                      : `Up to ${tier.max_seats} active seats`
+                    : "Plan details load from the billing service."}
                 </p>
                 <div className="mt-6">
                   <p className="font-display text-3xl font-bold tracking-[-0.03em]">
-                    {naira(annual ? tier.seat.annual : tier.seat.monthly)}
+                    {tier
+                      ? formatMoney(
+                          tier.workspace_monthly_amount_cents,
+                          tier.currency,
+                        )
+                      : "—"}
                   </p>
                   <p
                     className={cn(
                       "mt-1 text-xs",
-                      tier.accent ? "text-white/50" : "text-muted-foreground",
+                      accent ? "text-white/50" : "text-muted-foreground",
                     )}
                   >
-                    per agent / month {annual ? "· billed annually" : ""}
+                    workspace / month{annual ? " equivalent" : ""}
                   </p>
+                  {tier ? (
+                    <p className={cn("mt-3 text-xs", accent ? "text-white/65" : "text-muted-foreground")}>
+                      {formatMoney(tier.workspace_amount_cents, tier.currency)} workspace{" "}
+                      {annual ? "billed annually" : "billed monthly"} +{" "}
+                      {formatMoney(tier.seat_amount_cents, tier.currency)} per active seat / month
+                      {annual && tier.seat_billed_monthly ? " (billed monthly)" : ""}
+                    </p>
+                  ) : null}
                 </div>
                 <ul className="mt-6 flex flex-1 flex-col gap-3">
-                  {tier.features.map((feature) => (
+                  {(tier?.features ?? []).map((feature) => (
                     <li
                       key={feature}
                       className={cn(
                         "flex items-start gap-2.5 text-sm",
-                        tier.accent ? "text-white/80" : "text-foreground/80",
+                        accent ? "text-white/80" : "text-foreground/80",
                       )}
                     >
                       <Check
                         size={15}
-                        className={cn(
-                          "mt-0.5 shrink-0",
-                          tier.accent ? "text-brand" : "text-brand",
-                        )}
+                        className="text-brand mt-0.5 shrink-0"
                       />
                       {feature}
                     </li>
@@ -188,17 +175,21 @@ export default function PricingPage() {
                 </ul>
                 <Button
                   asChild
-                  variant={tier.accent ? "brand" : "default"}
+                  variant={accent ? "brand" : "default"}
                   className="mt-8 w-full"
                   size="lg"
                 >
-                  <Link href="/contact">
-                    Talk to sales <ArrowRight size={16} />
+                  <Link href="/register">
+                    Create an account <ArrowUpRight size={16} />
                   </Link>
                 </Button>
               </article>
-            ))}
+              );
+            })}
           </div>
+          <p className="text-muted-foreground mt-6 text-center text-xs">
+            Choose or change your plan from Billing after signing in. Prices are provisional and shown in NGN.
+          </p>
         </section>
 
         <section className="border-t border-border bg-muted/40">
@@ -208,16 +199,19 @@ export default function PricingPage() {
             </p>
             <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
               <h2 className="font-display max-w-md text-[clamp(1.75rem,3vw,2.5rem)] font-bold tracking-[-0.03em] leading-tight">
-                Pay for what you{" "}
-                <em className="text-brand not-italic">use.</em>
+                Prepaid credits for{" "}
+                <em className="text-brand not-italic">usage.</em>
               </h2>
               <p className="text-muted-foreground max-w-sm text-sm leading-relaxed">
-                Pre-fund your wallet. Consumption is metered live and drawn down automatically—no surprise invoices.
+                Cloud simulations and WhatsApp Voice use a separate prepaid credit balance. The Billing page shows the current credit rates and checkout quote before payment.
               </p>
             </div>
 
-            <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {wallet.map(({ icon: Icon, label, unit, price }) => (
+            <div className="mt-12 grid gap-4 sm:grid-cols-2">
+              {[
+                { icon: Sparkles, label: "Cloud simulations", unit: "charged in prepaid credits" },
+                { icon: MessageSquare, label: "WhatsApp Voice", unit: "charged in prepaid credits when enabled" },
+              ].map(({ icon: Icon, label, unit }) => (
                 <div
                   key={label}
                   className="border-border bg-card rounded-xl border p-5"
@@ -225,9 +219,6 @@ export default function PricingPage() {
                   <span className="bg-brand/10 text-brand mb-4 grid size-9 place-items-center rounded-lg">
                     <Icon size={17} />
                   </span>
-                  <p className="font-display text-2xl font-bold tracking-[-0.02em]">
-                    {price}
-                  </p>
                   <p className="mt-1 text-sm font-semibold">{label}</p>
                   <p className="text-muted-foreground mt-0.5 text-xs">{unit}</p>
                 </div>
@@ -236,7 +227,7 @@ export default function PricingPage() {
 
             <p className="text-muted-foreground mt-8 flex items-center gap-2 text-xs">
               <CreditCard size={14} className="text-brand shrink-0" />
-              Seat licensing is invoiced monthly. Usage is drawn from your prepaid wallet.
+              Usage credit rates are separate from workspace and active-seat charges.
             </p>
           </div>
         </section>
@@ -255,7 +246,7 @@ export default function PricingPage() {
               <em className="text-brand not-italic">in action?</em>
             </h2>
             <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-white/65">
-              Start a 14-day guided trial or book a walkthrough with our team.
+              Create an account to choose a plan, or book a walkthrough with our team.
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Button asChild variant="brand" size="lg">

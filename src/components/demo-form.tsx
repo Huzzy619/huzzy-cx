@@ -25,7 +25,7 @@ export function DemoForm() {
   }
 
   return (
-    <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
+    <form className="flex flex-col gap-5" data-cy="demo-form" onSubmit={handleSubmit}>
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="firstName" className="text-muted-foreground text-[11.5px] font-bold">
@@ -119,13 +119,14 @@ export function DemoForm() {
         />
       </div>
 
-      <Button type="submit" size="lg" className="w-full sm:w-auto">
+      <Button type="submit" size="lg" className="w-full sm:w-auto" data-cy="demo-form-submit">
         Request a conversation <ArrowRight size={16} />
       </Button>
 
       {submitted && (
         <div
           role="status"
+          data-cy="demo-form-success"
           className="bg-brand/10 text-foreground flex items-start gap-2 rounded-lg px-3.5 py-3 text-xs leading-relaxed"
         >
           <Check size={15} className="text-brand mt-0.5 shrink-0" />

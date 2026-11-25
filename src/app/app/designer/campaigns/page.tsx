@@ -1,132 +1,94 @@
 "use client";
 
+import { Megaphone, Plus } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { ListShell, StatusBadge } from "@/components/console/list-shell";
 import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { ApiError, tenantApi, tenantPage } from "@/lib/api";
+import { ApiError, tenantPage } from "@/lib/api";
 
 type Campaign = { id: string; name: string; status: string };
-type Centre = { id: string; name: string };
-type Channel = { id: string; channel: string; inbound_number: string };
-type Agent = { id: string; name: string };
 
 export default function CampaignsPage() {
   const [rows, setRows] = useState<Campaign[]>([]);
-  const [centres, setCentres] = useState<Centre[]>([]);
-  const [channels, setChannels] = useState<Channel[]>([]);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [name, setName] = useState("");
-  const [centreId, setCentreId] = useState("");
-  const [channelId, setChannelId] = useState("");
-  const [agentId, setAgentId] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([
-      tenantPage<Campaign>("/campaigns"),
-      tenantPage<Centre>("/contact-centres"),
-      tenantPage<Agent>("/voice-agents"),
-    ])
-      .then(async ([campaigns, centreRows, agentRows]) => {
-        setRows(campaigns);
-        setCentres(centreRows);
-        setAgents(agentRows);
-        const first = centreRows[0];
-        if (first) {
-          setCentreId(first.id);
-          const channelRows = await tenantPage<Channel>(`/contact-centres/${first.id}/channels`);
-          setChannels(channelRows);
-          if (channelRows[0]) setChannelId(channelRows[0].id);
+    let cancelled = false;
+    setLoading(true);
+    tenantPage<Campaign>("/campaigns")
+      .then((campaigns) => {
+        if (!cancelled) {
+          setRows(campaigns);
+          setError("");
         }
-        if (agentRows[0]) setAgentId(agentRows[0].id);
       })
-      .catch(() => setError("Could not load campaigns."));
-  }, []);
-
-  async function createCampaign() {
-    setError("");
-    try {
-      await tenantApi("/campaigns", {
-        method: "POST",
-        body: JSON.stringify({
-          contact_centre_id: centreId,
-          channel_connection_id: channelId,
-          voice_agent_id: agentId,
-          name,
-        }),
+      .catch((caught) => {
+        if (!cancelled) {
+          setError(caught instanceof ApiError ? caught.message : "Could not load campaigns.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
-      setName("");
-      setRows(await tenantPage<Campaign>("/campaigns"));
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not create the campaign.");
-    }
-  }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <main className="space-y-6">
-      <PageHeader title="Campaigns" description="Outbound calling programmes for this organisation." />
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="campaign-name">Name</Label>
-          <Input id="campaign-name" value={name} onChange={(event) => setName(event.target.value)} />
-        </div>
-        <select className="border-input h-9 rounded-md border px-3 text-sm" value={centreId} onChange={(event) => setCentreId(event.target.value)}>
-          {centres.map((centre) => (
-            <option key={centre.id} value={centre.id}>{centre.name}</option>
-          ))}
-        </select>
-        <select className="border-input h-9 rounded-md border px-3 text-sm" value={channelId} onChange={(event) => setChannelId(event.target.value)}>
-          {channels.map((channel) => (
-            <option key={channel.id} value={channel.id}>{channel.channel}</option>
-          ))}
-        </select>
-        <select className="border-input h-9 rounded-md border px-3 text-sm" value={agentId} onChange={(event) => setAgentId(event.target.value)}>
-          {agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>{agent.name}</option>
-          ))}
-        </select>
-        <Button disabled={!name || !centreId || !channelId || !agentId} onClick={() => void createCampaign()}>
-          Create
-        </Button>
-      </div>
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Status</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={2} className="text-muted-foreground">No campaigns yet.</TableCell>
-            </TableRow>
-          ) : (
-            rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>
-                  <Link href={`/app/designer/campaigns/${row.id}`} className="underline">{row.name}</Link>
-                </TableCell>
-                <TableCell><Badge variant="outline">{row.status}</Badge></TableCell>
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+      <PageHeader
+        title="Campaigns"
+        eyebrow="Build & manage"
+        description="Outbound calling programmes for this organisation."
+        actions={
+          <Button variant="brand" size="sm" asChild>
+            <Link href="/app/designer/campaigns/new">
+              <Plus size={16} /> New campaign
+            </Link>
+          </Button>
+        }
+      />
+      <ListShell
+        rows={rows}
+        loading={loading}
+        error={error}
+        rowHref={(row) => `/app/designer/campaigns/${row.id}`}
+        searchPlaceholder="Search campaigns…"
+        emptyTitle="No campaigns yet"
+        emptyDescription="Create an outbound programme once you have a contact centre, voice channel, and published agent."
+        emptyAction={
+          <Button variant="brand" size="sm" asChild>
+            <Link href="/app/designer/campaigns/new">
+              <Plus size={16} /> New campaign
+            </Link>
+          </Button>
+        }
+        columns={[
+          {
+            key: "name",
+            header: "Name",
+            sticky: true,
+            searchValue: (row) => row.name,
+            cell: (row) => (
+              <span className="inline-flex items-center gap-2">
+                <Megaphone size={14} className="text-muted-foreground" />
+                {row.name}
+              </span>
+            ),
+          },
+          {
+            key: "status",
+            header: "Status",
+            searchValue: (row) => row.status,
+            cell: (row) => <StatusBadge status={row.status} />,
+          },
+        ]}
+      />
     </main>
   );
 }

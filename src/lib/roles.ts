@@ -3,7 +3,7 @@ import { personaLanding, type Persona } from "@/lib/persona";
 const ROLE_PERSONA: Record<string, Persona> = {
   owner: "owner",
   admin: "admin",
-  finance: "admin",
+  finance: "finance",
   supervisor: "supervisor",
   qa: "supervisor",
   agent: "agent",

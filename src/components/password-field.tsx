@@ -18,6 +18,7 @@ export function PasswordField({
   placeholder = "At least 8 characters",
   autoComplete = "new-password",
   showStrength = false,
+  "data-cy": dataCy,
 }: {
   id?: string;
   value: string;
@@ -25,6 +26,7 @@ export function PasswordField({
   placeholder?: string;
   autoComplete?: string;
   showStrength?: boolean;
+  "data-cy"?: string;
 }) {
   const [touched, setTouched] = useState(false);
   const score = passwordScore(value);
@@ -50,6 +52,7 @@ export function PasswordField({
     <div className="space-y-2">
       <PasswordInput
         id={id}
+        data-cy={dataCy}
         placeholder={placeholder}
         autoComplete={autoComplete}
         value={value}

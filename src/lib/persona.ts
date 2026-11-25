@@ -22,13 +22,23 @@ import {
   ScrollText,
   Settings2,
   ShieldCheck,
+  UserRound,
   Users,
   Webhook,
   Workflow,
   type LucideIcon,
 } from "lucide-react";
 
-export type Persona = "owner" | "agent" | "supervisor" | "designer" | "developer" | "admin";
+import { SETTINGS_PAGES } from "@/lib/settings-pages";
+
+export type Persona =
+  | "owner"
+  | "agent"
+  | "supervisor"
+  | "designer"
+  | "developer"
+  | "admin"
+  | "finance";
 
 export interface PersonaMeta {
   id: Persona;
@@ -43,7 +53,8 @@ export const personas: PersonaMeta[] = [
   { id: "supervisor", label: "Supervisor & QA", role: "Amaka N.", description: "Escalation queues, interventions, QA, approvals" },
   { id: "designer", label: "CX Designer", role: "Tolu B.", description: "Voice agents, workflows, campaigns" },
   { id: "developer", label: "Developer", role: "Chidi O.", description: "API keys, webhooks, traces" },
-  { id: "admin", label: "Org Admin & Finance", role: "Alex M.", description: "Team, telephony, billing, compliance" },
+  { id: "admin", label: "Org Admin", role: "Alex M.", description: "Organisation settings and billing oversight" },
+  { id: "finance", label: "Finance approver", role: "Finance", description: "Billing and payment reconciliation" },
 ];
 
 export const personaLanding: Record<Persona, string> = {
@@ -53,6 +64,7 @@ export const personaLanding: Record<Persona, string> = {
   designer: "/app/designer/voice-agents",
   developer: "/app/developer/webhooks",
   admin: "/app/settings/organisation",
+  finance: "/app/settings/billing",
 };
 
 export interface NavItem {
@@ -93,8 +105,8 @@ export const navByPersona: Record<Persona, NavGroup[]> = {
       title: "OVERSIGHT",
       items: [
         { label: "Queues", href: "/app/supervisor/queues", icon: ListTodo },
-        { label: "Agents", href: "/app/supervisor/agents", icon: Headphones },
-        { label: "QA Studio", href: "/app/supervisor/qa-studio", icon: Radio },
+        { label: "Agents", href: "/app/supervisor/agents", icon: UserRound },
+        { label: "Quality reviews", href: "/app/supervisor/qa-studio", icon: Radio },
         { label: "Approvals", href: "/app/supervisor/approvals", icon: ShieldCheck },
       ],
     },
@@ -107,17 +119,7 @@ export const navByPersona: Record<Persona, NavGroup[]> = {
     },
     {
       title: "SETTINGS",
-      items: [
-        { label: "Organisation", href: "/app/settings/organisation", icon: Building2 },
-        { label: "Team", href: "/app/settings/team", icon: Users },
-        { label: "Security", href: "/app/settings/security", icon: Lock },
-        { label: "Contact centres", href: "/app/settings/contact-centres", icon: Headphones },
-        { label: "Telephony", href: "/app/settings/telephony", icon: Network },
-        { label: "Messaging", href: "/app/settings/messaging", icon: MessageSquare },
-        { label: "Integrations", href: "/app/settings/integrations", icon: Plug },
-        { label: "Billing", href: "/app/settings/billing", icon: CreditCard },
-        { label: "Compliance", href: "/app/settings/compliance", icon: Scale },
-      ],
+      items: SETTINGS_PAGES.map(({ label, href, icon }) => ({ label, href, icon })),
     },
     {
       title: "INSIGHTS",
@@ -145,8 +147,8 @@ export const navByPersona: Record<Persona, NavGroup[]> = {
       title: "OVERSIGHT",
       items: [
         { label: "Queues", href: "/app/supervisor/queues", icon: ListTodo },
-        { label: "Agents", href: "/app/supervisor/agents", icon: Headphones },
-        { label: "QA Studio", href: "/app/supervisor/qa-studio", icon: Radio },
+        { label: "Agents", href: "/app/supervisor/agents", icon: UserRound },
+        { label: "Quality reviews", href: "/app/supervisor/qa-studio", icon: Radio },
         { label: "Approvals", href: "/app/supervisor/approvals", icon: ShieldCheck },
         { label: "Customers", href: "/app/customers", icon: Users },
       ],
@@ -198,17 +200,7 @@ export const navByPersona: Record<Persona, NavGroup[]> = {
     { title: "OVERVIEW", items: [overviewItem] },
     {
       title: "SETTINGS",
-      items: [
-        { label: "Organisation", href: "/app/settings/organisation", icon: Building2 },
-        { label: "Team", href: "/app/settings/team", icon: Users },
-        { label: "Security", href: "/app/settings/security", icon: Lock },
-        { label: "Contact centres", href: "/app/settings/contact-centres", icon: Headphones },
-        { label: "Telephony", href: "/app/settings/telephony", icon: Network },
-        { label: "Messaging", href: "/app/settings/messaging", icon: MessageSquare },
-        { label: "Integrations", href: "/app/settings/integrations", icon: Plug },
-        { label: "Billing", href: "/app/settings/billing", icon: CreditCard },
-        { label: "Compliance", href: "/app/settings/compliance", icon: Scale },
-      ],
+      items: SETTINGS_PAGES.map(({ label, href, icon }) => ({ label, href, icon })),
     },
     {
       title: "INSIGHTS",
@@ -216,6 +208,12 @@ export const navByPersona: Record<Persona, NavGroup[]> = {
         { label: "Activity", href: "/app/activity", icon: Activity },
         { label: "Reports", href: "/app/reports", icon: BarChart3 },
       ],
+    },
+  ],
+  finance: [
+    {
+      title: "SETTINGS",
+      items: [{ label: "Billing", href: "/app/settings/billing", icon: CreditCard }],
     },
   ],
 };
@@ -228,6 +226,7 @@ interface AccessRule {
 const shared: Persona[] = ["owner", "agent", "supervisor", "designer", "developer", "admin"];
 
 const accessRules: AccessRule[] = [
+  { prefix: "/app/settings/billing", allowed: ["admin", "finance"] },
   { prefix: "/app/workspace", allowed: ["agent", "supervisor"] },
   { prefix: "/app/supervisor", allowed: ["supervisor"] },
   { prefix: "/app/designer", allowed: ["designer"] },
@@ -242,7 +241,7 @@ const accessRules: AccessRule[] = [
 
 export function personaAllows(persona: Persona, pathname: string): boolean {
   if (persona === "owner") return true;
-  if (pathname === "/app") return true;
+  if (pathname === "/app") return persona !== "finance";
   const rule = [...accessRules]
     .sort((a, b) => b.prefix.length - a.prefix.length)
     .find((candidate) => pathname === candidate.prefix || pathname.startsWith(`${candidate.prefix}/`));
@@ -259,21 +258,21 @@ export function restrictedTo(pathname: string): PersonaMeta[] {
 
 const segmentLabels: Record<string, string> = {
   app: "Workspace",
-  workspace: "Workspace",
+  workspace: "Escalation",
   omnichannel: "Escalation desk",
   history: "History",
   performance: "Performance",
-  supervisor: "Supervisor",
+  supervisor: "Oversight",
   queues: "Queues",
   agents: "Agents",
-  "qa-studio": "QA Studio",
+  "qa-studio": "Quality reviews",
   approvals: "Approvals",
-  designer: "Designer",
+  designer: "Build & manage",
   "voice-agents": "Voice agents",
   workflows: "Workflows",
   campaigns: "Campaigns",
   runs: "Execution history",
-  developer: "Developer",
+  developer: "Platform",
   "api-keys": "API keys",
   webhooks: "Webhooks",
   settings: "Settings",
@@ -306,9 +305,18 @@ const segmentLabels: Record<string, string> = {
 };
 
 export function breadcrumbSegments(pathname: string): string[] {
-  return pathname
+  const segments = pathname
     .split("/")
     .filter(Boolean)
-    .filter((segment) => segment !== "app")
-    .map((segment) => segmentLabels[segment] ?? segment.replace(/-/g, " "));
+    .filter((segment) => segment !== "app");
+
+  return segments.map((segment, index) => {
+    if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(segment)) {
+      const parent = segments[index - 1];
+      if (parent === "voice-agents") return "Voice agent";
+      if (parent === "workflows") return "Workflow";
+      return "Details";
+    }
+    return segmentLabels[segment] ?? segment.replace(/-/g, " ");
+  });
 }

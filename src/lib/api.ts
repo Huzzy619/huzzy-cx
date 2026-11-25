@@ -82,6 +82,20 @@ export class ApiError extends Error {
   }
 }
 
+async function fetchApi(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    return await fetch(input, init);
+  } catch (caught) {
+    if (caught instanceof TypeError) {
+      throw new ApiError(
+        0,
+        "Unable to reach the Kora CX service. Check your connection or try again later.",
+      );
+    }
+    throw caught;
+  }
+}
+
 let accessToken: string | null = null;
 let organisationId: string | null = null;
 let refreshInFlight: Promise<TokenResponse | null> | null = null;
@@ -135,12 +149,37 @@ function errorMessage(body: unknown, fallback: string) {
   const record = body as Record<string, unknown>;
   if (typeof record.message === "string" && record.message) return record.message;
   if (typeof record.detail === "string" && record.detail) return record.detail;
+  // FastAPI/Ninja validation errors arrive as `detail: [{ loc, msg }]`.
+  if (Array.isArray(record.detail)) {
+    const messages = record.detail
+      .map((item) => {
+        if (!item || typeof item !== "object") return "";
+        const { msg, loc } = item as { msg?: unknown; loc?: unknown };
+        if (typeof msg !== "string") return "";
+        const field = Array.isArray(loc) ? String(loc[loc.length - 1] ?? "") : "";
+        const clean = msg.replace(/^value is not a valid email address:\s*/i, "").replace(/^Value error,\s*/i, "");
+        return field && !["body", "payload"].includes(field) ? `${humanizeField(field)}: ${clean}` : clean;
+      })
+      .filter(Boolean);
+    if (messages.length) return messages.join(" ");
+  }
   return fallback;
+}
+
+function humanizeField(field: string) {
+  const text = field.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** True when the API refused because the workspace plan lacks a feature or seats. */
+export function isPlanGateError(error: unknown) {
+  if (!(error instanceof ApiError)) return false;
+  return /not included in the current plan|no available seats|upgrade the plan/i.test(error.message);
 }
 
 export async function refreshSession(): Promise<TokenResponse | null> {
   if (!refreshInFlight) {
-    refreshInFlight = fetch(apiUrl("/api/v1/auth/refresh"), {
+    refreshInFlight = fetchApi(apiUrl("/api/v1/auth/refresh"), {
       method: "POST",
       credentials: "include",
     })
@@ -159,12 +198,13 @@ export async function refreshSession(): Promise<TokenResponse | null> {
 
 export async function api<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) {
+  // Let the browser set multipart boundary for FormData; default JSON otherwise.
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
-  const response = await fetch(apiUrl(path), {
+  const response = await fetchApi(apiUrl(path), {
     ...init,
     headers,
     credentials: "include",

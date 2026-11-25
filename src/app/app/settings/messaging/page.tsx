@@ -1,23 +1,23 @@
 "use client";
 
+import { MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Toast } from "@/components/action-dialog";
+import { ListShell, StatusBadge } from "@/components/console/list-shell";
 import { PageHeader } from "@/components/page-header";
-import { SettingsNav } from "@/components/settings-nav";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { RoutingDialog, type RoutingChoice } from "@/components/routing-dialog";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
 
 type Centre = { id: string; name: string };
@@ -32,6 +32,7 @@ type MessagingChannel = {
   outbound_url: string;
   webhook_url: string;
   webhook_verify_token?: string | null;
+  workflow_definition_id?: string | null;
 };
 
 export default function MessagingSettingsPage() {
@@ -39,8 +40,11 @@ export default function MessagingSettingsPage() {
   const [centres, setCentres] = useState<Centre[]>([]);
   const [centreId, setCentreId] = useState("");
   const [toast, setToast] = useState("");
+  const [routingChannel, setRoutingChannel] = useState<string | null>(null);
+  const [routingBusy, setRoutingBusy] = useState(false);
   const [error, setError] = useState("");
   const [lastVerify, setLastVerify] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const [waName, setWaName] = useState("WhatsApp messaging");
   const [waPhoneId, setWaPhoneId] = useState("");
@@ -60,14 +64,16 @@ export default function MessagingSettingsPage() {
     ]);
     setChannels(channelRows);
     setCentres(centreRows);
-    if (!centreId && centreRows[0]) setCentreId(centreRows[0].id);
+    setCentreId((current) => current || centreRows[0]?.id || "");
+    setError("");
   }
 
   useEffect(() => {
-    void load().catch((caught) => {
-      setError(caught instanceof ApiError ? caught.message : "Could not load messaging.");
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void load()
+      .catch((caught) => {
+        setError(caught instanceof ApiError ? caught.message : "Could not load messaging.");
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   async function connectWhatsApp() {
@@ -122,47 +128,73 @@ export default function MessagingSettingsPage() {
     await load();
   }
 
+  async function routeChannel(choice: RoutingChoice) {
+    if (!routingChannel || choice.kind === "agent") return;
+    setRoutingBusy(true);
+    try {
+      await tenantApi(`/messaging/channels/${routingChannel}/orchestration`, {
+        method: "PATCH",
+        body: JSON.stringify(
+          choice.kind === "workflow" ? { workflow_definition_id: choice.workflow_definition_id } : { clear_workflow: true },
+        ),
+      });
+      setToast(choice.kind === "workflow" ? "This channel will now follow the workflow." : "Workflow removed. The channel uses its digital agent again.");
+      setRoutingChannel(null);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not update how this channel is answered.");
+    } finally {
+      setRoutingBusy(false);
+    }
+  }
+
   return (
     <main className="space-y-6">
       <PageHeader
         title="Messaging"
-        description="Connect WhatsApp messaging or a custom chat webhook. Voice WhatsApp stays under Telephony."
+        eyebrow="Settings"
+        description="Connect WhatsApp messaging or a custom chat webhook. Simple path uses the digital agent; optional workflows can orchestrate the journey."
       />
-      <SettingsNav />
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
       {lastVerify ? (
-        <Card>
+        <Card className="rounded-2xl shadow-sm">
           <CardHeader>
             <CardTitle>Webhook verify token</CardTitle>
+            <CardDescription>Copy this into your provider configuration once.</CardDescription>
           </CardHeader>
           <CardContent>
-            <code className="bg-muted block break-all rounded-md px-3 py-2 text-sm">
+            <code className="bg-muted block break-all rounded-xl px-3 py-2 text-sm">
               {lastVerify}
             </code>
           </CardContent>
         </Card>
       ) : null}
 
-      <Card>
+      <Card className="rounded-2xl shadow-sm">
         <CardHeader>
           <CardTitle>Connect WhatsApp (messaging)</CardTitle>
+          <CardDescription>Text messaging only — voice stays under Telephony.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="msg-centre">Contact centre</Label>
-            <select
-              id="msg-centre"
-              className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-              value={centreId}
-              onChange={(e) => setCentreId(e.target.value)}
+            <Label>Contact centre</Label>
+            <Select
+              value={centreId || undefined}
+              onValueChange={setCentreId}
+              disabled={!centres.length}
             >
-              {centres.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Select a centre" />
+              </SelectTrigger>
+              <SelectContent>
+                {centres.map((centre) => (
+                  <SelectItem key={centre.id} value={centre.id}>
+                    {centre.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="wa-name">Name</Label>
@@ -197,16 +229,22 @@ export default function MessagingSettingsPage() {
             />
           </div>
           <div className="sm:col-span-2">
-            <Button type="button" onClick={() => void connectWhatsApp()} disabled={!centreId || !waPhoneId || !waToken}>
+            <Button
+              variant="brand"
+              type="button"
+              onClick={() => void connectWhatsApp()}
+              disabled={!centreId || !waPhoneId || !waToken}
+            >
               Connect WhatsApp messaging
             </Button>
           </div>
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="rounded-2xl shadow-sm">
         <CardHeader>
           <CardTitle>Connect custom chat</CardTitle>
+          <CardDescription>Bring a third-party chat webhook into the desk.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -252,55 +290,104 @@ export default function MessagingSettingsPage() {
             />
           </div>
           <div className="sm:col-span-2">
-            <Button type="button" onClick={() => void connectGeneric()} disabled={!centreId || !gwUrl}>
+            <Button
+              variant="brand"
+              type="button"
+              onClick={() => void connectGeneric()}
+              disabled={!centreId || !gwUrl}
+            >
               Connect custom chat
             </Button>
           </div>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Channels</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {channels.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No messaging channels yet.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Webhook</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {channels.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="font-medium">{row.name}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{row.channel_type}</Badge>
-                    </TableCell>
-                    <TableCell>{row.status}</TableCell>
-                    <TableCell className="max-w-[240px]">
-                      <code className="block truncate text-xs">{row.webhook_url}</code>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button type="button" variant="outline" size="sm" onClick={() => void disable(row.id)}>
-                        Disable
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+      <div className="space-y-3">
+        <h2 className="text-sm font-semibold">Channels</h2>
+        <ListShell
+          rows={channels}
+          loading={loading}
+          searchPlaceholder="Search channels…"
+          emptyTitle="No messaging channels yet"
+          emptyDescription="Connect WhatsApp messaging or a custom chat webhook above."
+          columns={[
+            {
+              key: "name",
+              header: "Name",
+              sticky: true,
+              searchValue: (row) => row.name,
+              cell: (row) => (
+                <span className="inline-flex items-center gap-2">
+                  <MessageSquare size={14} className="text-muted-foreground" />
+                  {row.name}
+                </span>
+              ),
+            },
+            {
+              key: "type",
+              header: "Type",
+              searchValue: (row) => row.channel_type,
+              cell: (row) => <StatusBadge status={row.channel_type} />,
+            },
+            {
+              key: "status",
+              header: "Status",
+              searchValue: (row) => row.status,
+              cell: (row) => <StatusBadge status={row.status} />,
+            },
+            {
+              key: "webhook",
+              header: "Webhook",
+              searchValue: (row) => row.webhook_url,
+              cell: (row) => (
+                <code className="block max-w-[240px] truncate text-xs">{row.webhook_url}</code>
+              ),
+            },
+            {
+              key: "orchestration",
+              header: "Answered by",
+              searchValue: (row) =>
+                row.workflow_definition_id ? "workflow" : "digital agent",
+              cell: (row) =>
+                row.workflow_definition_id ? "Workflow" : "Digital agent",
+            },
+            {
+              key: "actions",
+              header: "",
+              cell: (row) => (
+                <div className="flex justify-end gap-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRoutingChannel(row.id)}
+                  >
+                    Use a workflow
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void disable(row.id)}
+                  >
+                    Disable
+                  </Button>
+                </div>
+              ),
+            },
+          ]}
+        />
+      </div>
 
+      <RoutingDialog
+        open={routingChannel !== null}
+        onOpenChange={(open) => !open && setRoutingChannel(null)}
+        title="Use a workflow for this channel"
+        description="By default a digital agent answers messages. Pick a published workflow if you need steps like ID checks or approvals first."
+        allowAgent={false}
+        busy={routingBusy}
+        onSave={routeChannel}
+      />
       <Toast message={toast} onDismiss={() => setToast("")} />
     </main>
   );

@@ -1,0 +1,98 @@
+import { tenantApi, tenantPage } from "@/lib/api";
+
+export type Offer = {
+  id: string;
+  interaction_id: string;
+  status: string;
+  queue_id: string | null;
+  from_number: string;
+  customer_ref: string;
+  is_simulation?: boolean;
+  created_at?: string;
+};
+
+export type ScreenPop = {
+  interaction_id: string;
+  status: string;
+  from_number: string;
+  customer_ref: string;
+  customer_verified: boolean;
+  queue_id: string | null;
+  room_name: string;
+  tools: { tool_name: string; status: string; summary: unknown }[];
+  decision_trace: Record<string, unknown>[];
+};
+
+export type JoinInfo = {
+  assignment_id: string;
+  interaction_id: string;
+  room_name: string;
+  token: string;
+  livekit_url: string;
+  can_publish: boolean;
+};
+
+export type InteractionContext = {
+  id: string;
+  channel: string;
+  status: string;
+  customer?: { id: string; display_name: string } | null;
+  queue?: { id: string; name: string } | null;
+  started_at?: string | null;
+};
+
+export type TimelineEvent = {
+  id: string;
+  at: number;
+  kind: "system" | "ai" | "tool";
+  text: string;
+};
+
+/** Outcomes an agent can record. "resolved" / "escalated" feed Reports. */
+export const WRAP_UP_CODES = [
+  { value: "resolved", label: "Resolved" },
+  { value: "follow_up", label: "Resolved, follow-up needed" },
+  { value: "escalated", label: "Escalated further" },
+  { value: "no_resolution", label: "Could not resolve" },
+  { value: "wrong_number", label: "Wrong number / not a customer" },
+] as const;
+
+export const loadOffers = () => tenantPage<Offer>("/workspace/offers");
+export const loadScreenPop = (interactionId: string) =>
+  tenantApi<ScreenPop>(`/workspace/interactions/${interactionId}/screen-pop`);
+export const loadInteractionContext = (interactionId: string) =>
+  tenantApi<InteractionContext>(`/interactions/${interactionId}`);
+
+export type QueueOption = { id: string; name: string };
+
+/** All queues across contact centres, for offer labels and transfer targets. */
+export async function loadQueues(): Promise<QueueOption[]> {
+  const centres = await tenantPage<{ id: string; name: string }>("/contact-centres");
+  const nested = await Promise.all(
+    centres.map(async (centre) => {
+      const rows = await tenantPage<{ id: string; name: string }>(`/contact-centres/${centre.id}/queues`).catch(() => []);
+      return rows.map((queue) => ({ id: queue.id, name: centres.length > 1 ? `${centre.name} · ${queue.name}` : queue.name }));
+    }),
+  );
+  return nested.flat();
+}
+
+const REASON_KEYS = ["handoff_reason", "reason", "exit_reason", "summary", "message", "text", "event", "type"] as const;
+
+/** Turn an AI decision-trace entry (free-form object) into one readable line. */
+export function describeTrace(entry: Record<string, unknown>): string {
+  for (const key of REASON_KEYS) {
+    const value = entry[key];
+    if (typeof value === "string" && value.trim()) return value.replace(/_/g, " ");
+  }
+  const first = Object.values(entry).find((value) => typeof value === "string" && value);
+  return typeof first === "string" ? first.replace(/_/g, " ") : "AI agent step";
+}
+
+export function handoffReason(trace: Record<string, unknown>[]): string {
+  for (const entry of [...trace].reverse()) {
+    const reason = entry.handoff_reason ?? entry.reason ?? entry.exit_reason;
+    if (typeof reason === "string" && reason.trim()) return reason.replace(/_/g, " ");
+  }
+  return "The AI agent handed this conversation to a person.";
+}

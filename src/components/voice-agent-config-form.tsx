@@ -2,12 +2,23 @@
 
 import { useEffect, useState } from "react";
 
+import { FormSection } from "@/components/console/form-section";
+import { SectionRailLayout } from "@/components/console/section-rail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { tenantPage } from "@/lib/api";
+import { tenantApi, tenantPage } from "@/lib/api";
+import { Bot, Mic, Settings2, Sparkles, Wrench, Layers } from "lucide-react";
+import Link from "next/link";
 
 export const APPROVED_TOOLS = [
   "search_approved_knowledge",
@@ -26,12 +37,17 @@ export type SubAgentForm = {
   knowledge_source_ids: string[];
 };
 
+export type PipelineLayerForm = {
+  provider: string;
+  model: string;
+  voice?: string;
+  custom_endpoint_id: string;
+};
+
 export type VoiceAgentConfigFormState = {
   greeting: string;
   language: string;
-  model: string;
   temperature: number;
-  voice: string;
   mode: "voice" | "text" | "both";
   system_prompt: string;
   tools: string[];
@@ -44,10 +60,14 @@ export type VoiceAgentConfigFormState = {
   simulation_recording: boolean;
   recording_disclosure: string;
   read_recording_disclosure: boolean;
+  /** Empty provider = use platform defaults for that layer. */
+  pipeline: {
+    llm: PipelineLayerForm;
+    stt: PipelineLayerForm;
+    tts: PipelineLayerForm;
+  };
   welcome_config: { message: string; user_speak_first: boolean };
   transcription_config: {
-    stt_model: string;
-    tts_model: string;
     background_noise_denoising: boolean;
     speaker_diarization: boolean;
   };
@@ -82,15 +102,28 @@ export type VoiceAgentConfigFormState = {
   };
 };
 
+/** Tenant identity/goals only — platform appends TTS/tool/guardrail sections at runtime. */
+export const DEFAULT_SYSTEM_PROMPT_TEMPLATE =
+  "You are a helpful contact-centre voice assistant for our organisation.\n\n" +
+  "# Goal\n\n" +
+  "Help callers resolve their requests efficiently and correctly.\n" +
+  "- Learn what they need in one or two clarifying questions.\n" +
+  "- Use available tools and approved knowledge before guessing.\n" +
+  "- Escalate to a human when asked, or when the request is beyond your tools and knowledge.\n";
+
+const EMPTY_LAYER: PipelineLayerForm = {
+  provider: "",
+  model: "",
+  voice: "",
+  custom_endpoint_id: "",
+};
+
 export const DEFAULT_FORM_STATE: VoiceAgentConfigFormState = {
   greeting: "Hello, thanks for calling. How can I help you today?",
   language: "en-NG",
-  model: "gpt-4o-mini",
   temperature: 0.2,
-  voice: "alloy",
   mode: "both",
-  system_prompt:
-    "You are a helpful contact-centre assistant. Escalate to a human when asked.",
+  system_prompt: DEFAULT_SYSTEM_PROMPT_TEMPLATE,
   tools: ["request_human_handoff", "end_interaction", "search_approved_knowledge"],
   integration_tools: [],
   knowledge_source_ids: [],
@@ -101,10 +134,13 @@ export const DEFAULT_FORM_STATE: VoiceAgentConfigFormState = {
   simulation_recording: false,
   recording_disclosure: "",
   read_recording_disclosure: false,
+  pipeline: {
+    llm: { ...EMPTY_LAYER },
+    stt: { ...EMPTY_LAYER },
+    tts: { ...EMPTY_LAYER, voice: "" },
+  },
   welcome_config: { message: "", user_speak_first: true },
   transcription_config: {
-    stt_model: "",
-    tts_model: "",
     background_noise_denoising: false,
     speaker_diarization: false,
   },
@@ -139,12 +175,55 @@ export const DEFAULT_FORM_STATE: VoiceAgentConfigFormState = {
   },
 };
 
-const AMBIENT = [
-  { value: "", label: "None" },
-  { value: "office", label: "Office" },
-  { value: "city", label: "City" },
-  { value: "hold", label: "Hold music" },
-];
+type CatalogModel = { id: string; label?: string; inference_id?: string | null };
+type CatalogVoice = { id: string; label?: string };
+type CatalogProvider = {
+  label?: string;
+  default?: string | null;
+  default_model?: string | null;
+  default_voice?: string | null;
+  requires_endpoint?: boolean;
+  models?: CatalogModel[];
+  voices?: CatalogVoice[];
+};
+export type ProviderCatalog = {
+  defaults: {
+    llm: { provider: string; model: string };
+    stt: { provider: string; model: string };
+    tts: { provider: string; model: string; voice: string };
+  };
+  llm: Record<string, CatalogProvider>;
+  stt: Record<string, CatalogProvider>;
+  tts: Record<string, CatalogProvider>;
+  ambient: { id: string; label: string; clip?: string }[];
+  custom_endpoints: { id: string; kind: string }[];
+};
+
+function layerFromApi(raw: Record<string, unknown> | null | undefined): PipelineLayerForm {
+  if (!raw || typeof raw !== "object") return { ...EMPTY_LAYER };
+  return {
+    provider: String(raw.provider ?? ""),
+    model: String(raw.model ?? ""),
+    voice: String(raw.voice ?? ""),
+    custom_endpoint_id: String(raw.custom_endpoint_id ?? ""),
+  };
+}
+
+function layerToApi(
+  layer: PipelineLayerForm,
+  options: { withVoice?: boolean } = {},
+): Record<string, unknown> | null {
+  if (!layer.provider) return null;
+  const payload: Record<string, unknown> = {
+    provider: layer.provider,
+    model: layer.model.trim() || null,
+    custom_endpoint_id: layer.custom_endpoint_id.trim() || null,
+  };
+  if (options.withVoice) {
+    payload.voice = layer.voice?.trim() || null;
+  }
+  return payload;
+}
 
 export function configFromApi(raw: Record<string, unknown> | null | undefined): VoiceAgentConfigFormState {
   const base = structuredClone(DEFAULT_FORM_STATE);
@@ -156,14 +235,13 @@ export function configFromApi(raw: Record<string, unknown> | null | undefined): 
   const escalation = (raw.escalation_config as Record<string, unknown>) || {};
   const triggers = (escalation.trigger_conditions as Record<string, unknown>) || {};
   const security = (raw.call_security_config as Record<string, unknown>) || {};
+  const pipeline = (raw.pipeline as Record<string, unknown>) || {};
   const mode = String(raw.mode || base.mode).toLowerCase();
   return {
     ...base,
     greeting: String(raw.greeting ?? base.greeting),
     language: String(raw.language ?? base.language),
-    model: String(raw.model ?? base.model),
     temperature: Number(raw.temperature ?? base.temperature),
-    voice: String(raw.voice ?? base.voice ?? ""),
     mode: mode === "voice" || mode === "text" || mode === "both" ? mode : "both",
     system_prompt: String(raw.system_prompt ?? base.system_prompt),
     tools: Array.isArray(raw.tools) ? raw.tools.map(String) : base.tools,
@@ -192,13 +270,16 @@ export function configFromApi(raw: Record<string, unknown> | null | undefined): 
     simulation_recording: Boolean(raw.simulation_recording),
     recording_disclosure: String(raw.recording_disclosure ?? ""),
     read_recording_disclosure: Boolean(raw.read_recording_disclosure),
+    pipeline: {
+      llm: layerFromApi(pipeline.llm as Record<string, unknown> | undefined),
+      stt: layerFromApi(pipeline.stt as Record<string, unknown> | undefined),
+      tts: layerFromApi(pipeline.tts as Record<string, unknown> | undefined),
+    },
     welcome_config: {
       message: String(welcome.message ?? ""),
       user_speak_first: welcome.user_speak_first !== false,
     },
     transcription_config: {
-      stt_model: String(transcription.stt_model ?? ""),
-      tts_model: String(transcription.tts_model ?? ""),
       background_noise_denoising: Boolean(transcription.background_noise_denoising),
       speaker_diarization: Boolean(transcription.speaker_diarization),
     },
@@ -242,31 +323,47 @@ export function configToApi(form: VoiceAgentConfigFormState): Record<string, unk
     .split(",")
     .map((part) => part.trim())
     .filter(Boolean);
+  const llm = layerToApi(form.pipeline.llm);
+  const stt = layerToApi(form.pipeline.stt);
+  const tts = layerToApi(form.pipeline.tts, { withVoice: true });
   return {
     greeting: form.greeting,
     language: form.language,
-    model: form.model,
+    model: "",
     temperature: form.temperature,
-    voice: form.voice || null,
+    voice: form.pipeline.tts.voice?.trim() || null,
     mode: form.mode,
     system_prompt: form.system_prompt,
     tools: form.tools,
     integration_tools: form.integration_tools,
     knowledge_source_ids: form.knowledge_source_ids.filter(Boolean),
-    sub_agents: form.sub_agents.filter((row) => row.name.trim()),
+    sub_agents: form.sub_agents
+      .filter((row) => row.name.trim())
+      .map((row) => ({
+        ...row,
+        knowledge_source_ids: row.knowledge_source_ids.filter(Boolean),
+      })),
     default_queue_id: form.default_queue_id || null,
     max_call_seconds: form.max_call_seconds,
     recording_required: form.recording_required,
     simulation_recording: form.simulation_recording,
     recording_disclosure: form.recording_disclosure.trim() || null,
     read_recording_disclosure: form.read_recording_disclosure,
+    pipeline:
+      llm || stt || tts
+        ? {
+            llm,
+            stt,
+            tts,
+          }
+        : null,
     welcome_config: {
       message: form.welcome_config.message.trim() || null,
       user_speak_first: form.welcome_config.user_speak_first,
     },
     transcription_config: {
-      stt_model: form.transcription_config.stt_model.trim() || null,
-      tts_model: form.transcription_config.tts_model.trim() || null,
+      stt_model: null,
+      tts_model: null,
       background_noise_denoising: form.transcription_config.background_noise_denoising,
       speaker_diarization: form.transcription_config.speaker_diarization,
     },
@@ -294,7 +391,14 @@ export function configToApi(form: VoiceAgentConfigFormState): Record<string, unk
 }
 
 type Queue = { id: string; name: string };
-type IntegrationTool = { id: string; name: string; status: string };
+type IntegrationTool = {
+  id: string;
+  name: string;
+  status: string;
+  action_tier?: string;
+  requires_idv?: boolean;
+  hra_code?: string;
+};
 type Source = { id: string; name: string };
 
 type Props = {
@@ -327,6 +431,126 @@ function toggleList(list: string[], value: string, on: boolean) {
   return list.filter((item) => item !== value);
 }
 
+function PipelineLayerFields({
+  label,
+  layer,
+  value,
+  providers,
+  customEndpoints,
+  showVoice,
+  onChange,
+}: {
+  label: string;
+  layer: "llm" | "stt" | "tts";
+  value: PipelineLayerForm;
+  providers?: Record<string, CatalogProvider>;
+  customEndpoints: { id: string; kind: string }[];
+  showVoice?: boolean;
+  onChange: (next: PipelineLayerForm) => void;
+}) {
+  const providerEntry = value.provider ? providers?.[value.provider] : undefined;
+  const models = providerEntry?.models || [];
+  const voices = providerEntry?.voices || [];
+  const needsEndpoint = Boolean(providerEntry?.requires_endpoint);
+
+  return (
+    <div className="space-y-2 border-t pt-3 first:border-t-0 first:pt-0">
+      <p className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+        {label}
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Provider">
+          <select
+            className="h-9 w-full rounded-md border px-3 text-sm"
+            value={value.provider}
+            onChange={(event) => {
+              const provider = event.target.value;
+              onChange({
+                provider,
+                model: "",
+                voice: showVoice ? "" : value.voice,
+                custom_endpoint_id: "",
+              });
+            }}
+          >
+            <option value="">Platform default</option>
+            {Object.entries(providers || {}).map(([id, entry]) => (
+              <option key={id} value={id}>
+                {entry.label || id}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {needsEndpoint ? (
+          <Field label="Custom endpoint">
+            <select
+              className="h-9 w-full rounded-md border px-3 text-sm"
+              value={value.custom_endpoint_id}
+              onChange={(event) =>
+                onChange({ ...value, custom_endpoint_id: event.target.value })
+              }
+            >
+              <option value="">Select endpoint…</option>
+              {customEndpoints.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.id}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : (
+          <Field label="Model">
+            <select
+              className="h-9 w-full rounded-md border px-3 text-sm"
+              value={value.model}
+              disabled={!value.provider}
+              onChange={(event) => onChange({ ...value, model: event.target.value })}
+            >
+              <option value="">Provider default</option>
+              {models.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.label || model.id}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {showVoice && !needsEndpoint ? (
+          <Field label="Voice">
+            <select
+              className="h-9 w-full rounded-md border px-3 text-sm"
+              value={value.voice || ""}
+              disabled={!value.provider}
+              onChange={(event) => onChange({ ...value, voice: event.target.value })}
+            >
+              <option value="">Provider default</option>
+              {voices.map((voice) => (
+                <option key={voice.id} value={voice.id}>
+                  {voice.label || voice.id}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        {needsEndpoint ? (
+          <Field label="Model override (optional)">
+            <Input
+              value={value.model}
+              placeholder="Leave blank for endpoint default"
+              onChange={(event) => onChange({ ...value, model: event.target.value })}
+            />
+          </Field>
+        ) : null}
+      </div>
+      {!value.provider ? (
+        <p className="text-muted-foreground text-[11px]">
+          Using platform default for {layer}.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function VoiceAgentConfigForm({
   value,
   onChange,
@@ -337,8 +561,19 @@ export function VoiceAgentConfigForm({
   busy,
 }: Props) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [catalog, setCatalog] = useState<ProviderCatalog | null>(null);
   const [queues, setQueues] = useState<Queue[]>([]);
-  const [integrationTools, setIntegrationTools] = useState<string[]>([]);
+  const [integrationTools, setIntegrationTools] = useState<IntegrationTool[]>([]);
+  const [knowledgeSources, setKnowledgeSources] = useState<
+    { id: string; name: string; document_count: number; indexed_count: number }[]
+  >([]);
+  const [knowledgeConfigured, setKnowledgeConfigured] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    tenantApi<ProviderCatalog>("/voice-agents/provider-catalog")
+      .then(setCatalog)
+      .catch(() => setCatalog(null));
+  }, []);
 
   useEffect(() => {
     if (!contactCentreId) {
@@ -353,7 +588,7 @@ export function VoiceAgentConfigForm({
   useEffect(() => {
     tenantPage<Source>("/integrations/sources")
       .then(async (sources) => {
-        const names = new Set<string>();
+        const byName = new Map<string, IntegrationTool>();
         await Promise.all(
           sources.map(async (source) => {
             try {
@@ -362,7 +597,7 @@ export function VoiceAgentConfigForm({
               );
               for (const tool of tools) {
                 if (tool.status === "enabled" || tool.status === "ENABLED") {
-                  names.add(tool.name);
+                  byName.set(tool.name, tool);
                 }
               }
             } catch {
@@ -370,19 +605,43 @@ export function VoiceAgentConfigForm({
             }
           }),
         );
-        setIntegrationTools([...names].sort());
+        setIntegrationTools(
+          [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)),
+        );
       })
       .catch(() => setIntegrationTools([]));
+  }, []);
+
+  useEffect(() => {
+    tenantApi<{ configured: boolean }>("/integrations/knowledge/status")
+      .then((status) => setKnowledgeConfigured(status.configured))
+      .catch(() => setKnowledgeConfigured(null));
+    tenantPage<{
+      id: string;
+      name: string;
+      document_count: number;
+      indexed_count: number;
+    }>("/integrations/knowledge/sources")
+      .then(setKnowledgeSources)
+      .catch(() => setKnowledgeSources([]));
   }, []);
 
   function patch(partial: Partial<VoiceAgentConfigFormState>) {
     onChange({ ...value, ...partial });
   }
 
+  const railSections = [
+    { id: "sec-core", label: "Core", icon: Sparkles },
+    { id: "sec-tools", label: "Tools", icon: Wrench },
+    { id: "sec-recording", label: "Recording", icon: Mic },
+    { id: "sec-speech", label: "Speech", icon: Bot },
+    { id: "sec-subagents", label: "Sub-agents", icon: Layers },
+    { id: "sec-advanced", label: "Advanced", icon: Settings2 },
+  ];
+
   return (
-    <div className="space-y-6">
-      <section className="space-y-3 rounded-lg border p-4">
-        <h2 className="text-sm font-medium">Core</h2>
+    <SectionRailLayout sections={railSections}>
+      <FormSection id="sec-core" title="Core" description="Greeting, prompt, language, and call limits.">
         <Field label="Greeting">
           <Input
             value={value.greeting}
@@ -391,10 +650,19 @@ export function VoiceAgentConfigForm({
         </Field>
         <Field label="System prompt">
           <Textarea
-            rows={5}
+            rows={8}
             value={value.system_prompt}
             onChange={(event) => patch({ system_prompt: event.target.value })}
+            placeholder={
+              "You are …\n\n# Goal\n\nHelp callers …"
+            }
           />
+          <p className="text-muted-foreground text-xs">
+            Write identity and goals only (start with &quot;You are…&quot;, include a{" "}
+            <code className="text-xs"># Goal</code> section). The platform always adds
+            voice output rules, tool guidance, and guardrails at runtime — you do not
+            need to paste those.
+          </p>
         </Field>
         <div className="space-y-2 rounded-md border p-3">
           <p className="text-sm font-medium">Improve prompt…</p>
@@ -404,16 +672,28 @@ export function VoiceAgentConfigForm({
             onChange={(event) => onRefineInstructionChange(event.target.value)}
             placeholder="e.g. Make it shorter and always offer a human handoff for payments"
           />
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || !refineInstruction.trim()}
-            onClick={onImprovePrompt}
-          >
-            Apply suggestion into editor
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !refineInstruction.trim()}
+              onClick={onImprovePrompt}
+            >
+              Apply suggestion into editor
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              type="button"
+              onClick={() => patch({ system_prompt: DEFAULT_SYSTEM_PROMPT_TEMPLATE })}
+            >
+              Reset to template
+            </Button>
+          </div>
           <p className="text-muted-foreground text-xs">
-            Draft-only — never auto-publishes. Requires OPENAI_API_KEY on the API.
+            Draft-only — never auto-publishes. Suggestions keep identity/goals and leave
+            platform TTS/tool/guardrail sections to the runtime.
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -436,22 +716,6 @@ export function VoiceAgentConfigForm({
               onChange={(event) => patch({ language: event.target.value })}
             />
           </Field>
-          <Field label="Model">
-            <Input value={value.model} onChange={(event) => patch({ model: event.target.value })} />
-          </Field>
-          <Field label="Voice">
-            <Input value={value.voice} onChange={(event) => patch({ voice: event.target.value })} />
-          </Field>
-          <Field label="Temperature">
-            <Input
-              type="number"
-              min={0}
-              max={2}
-              step={0.1}
-              value={value.temperature}
-              onChange={(event) => patch({ temperature: Number(event.target.value) })}
-            />
-          </Field>
           <Field label="Max call seconds">
             <Input
               type="number"
@@ -462,10 +726,12 @@ export function VoiceAgentConfigForm({
             />
           </Field>
         </div>
-      </section>
+        <p className="text-muted-foreground text-xs">
+          Speech models and voices use platform defaults. Open Advanced to override LLM, STT, or TTS.
+        </p>
+      </FormSection>
 
-      <section className="space-y-3 rounded-lg border p-4">
-        <h2 className="text-sm font-medium">Tools</h2>
+      <FormSection id="sec-tools" title="Tools" description="Approved tools and routing for handoffs.">
         <div className="grid gap-2 sm:grid-cols-2">
           {APPROVED_TOOLS.map((tool) => (
             <label key={tool} className="flex items-center gap-2 text-sm">
@@ -485,44 +751,107 @@ export function VoiceAgentConfigForm({
             <p className="text-muted-foreground text-xs">Integration tools</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {integrationTools.map((tool) => (
-                <label key={tool} className="flex items-center gap-2 text-sm">
+                <label key={tool.name} className="flex items-start gap-2 text-sm">
                   <input
                     type="checkbox"
-                    checked={value.integration_tools.includes(tool)}
+                    className="mt-0.5"
+                    checked={value.integration_tools.includes(tool.name)}
                     onChange={(event) =>
                       patch({
                         integration_tools: toggleList(
                           value.integration_tools,
-                          tool,
+                          tool.name,
                           event.target.checked,
                         ),
                       })
                     }
                   />
-                  <span className="font-mono text-xs">{tool}</span>
+                  <span className="min-w-0">
+                    <span className="font-mono text-xs">{tool.name}</span>
+                    <span className="text-muted-foreground mt-0.5 flex flex-wrap gap-1.5 text-[11px]">
+                      <span>{tool.action_tier || "read"}</span>
+                      {tool.requires_idv ? <span>ID&amp;V</span> : null}
+                      {tool.action_tier === "high_risk" && tool.hra_code ? (
+                        <span className="font-mono">{tool.hra_code}</span>
+                      ) : null}
+                    </span>
+                  </span>
                 </label>
               ))}
             </div>
           </div>
         ) : null}
+        <div className="space-y-2">
+          <p className="text-muted-foreground text-xs">Approved knowledge sources</p>
+          {knowledgeConfigured === false ? (
+            <p className="text-muted-foreground text-xs">
+              Search is not configured yet. You can still scope sources; retrieval stays empty until
+              Milvus and embeddings are set. Manage documents in{" "}
+              <Link href="/app/settings/integrations?tab=knowledge" className="underline">
+                Settings → Integrations
+              </Link>
+              .
+            </p>
+          ) : null}
+          {knowledgeSources.length === 0 ? (
+            <p className="text-muted-foreground text-xs">
+              No knowledge sources yet.{" "}
+              <Link href="/app/settings/integrations?tab=knowledge" className="underline">
+                Create one in Integrations
+              </Link>
+              .
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {knowledgeSources.map((source) => (
+                <label key={source.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={value.knowledge_source_ids.includes(source.id)}
+                    onChange={(event) =>
+                      patch({
+                        knowledge_source_ids: toggleList(
+                          value.knowledge_source_ids,
+                          source.id,
+                          event.target.checked,
+                        ),
+                      })
+                    }
+                  />
+                  <span>
+                    {source.name}
+                    <span className="text-muted-foreground ml-1 text-xs">
+                      ({source.indexed_count}/{source.document_count})
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
         <Field label="Default handoff queue">
-          <select
-            className="h-9 w-full rounded-md border px-3 text-sm"
-            value={value.default_queue_id || ""}
-            onChange={(event) => patch({ default_queue_id: event.target.value || null })}
+          <Select
+            value={value.default_queue_id || "__none__"}
+            onValueChange={(next) =>
+              patch({ default_queue_id: next === "__none__" ? null : next })
+            }
           >
-            <option value="">None</option>
-            {queues.map((queue) => (
-              <option key={queue.id} value={queue.id}>
-                {queue.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="None" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">None</SelectItem>
+              {queues.map((queue) => (
+                <SelectItem key={queue.id} value={queue.id}>
+                  {queue.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
-      </section>
+      </FormSection>
 
-      <section className="space-y-3 rounded-lg border p-4">
-        <h2 className="text-sm font-medium">Recording</h2>
+      <FormSection id="sec-recording" title="Recording" description="Disclosure and recording policy.">
         <div className="flex items-center justify-between gap-3">
           <Label htmlFor="recording_required">Recording required</Label>
           <Switch
@@ -555,37 +884,14 @@ export function VoiceAgentConfigForm({
             onCheckedChange={(checked) => patch({ read_recording_disclosure: checked })}
           />
         </div>
-      </section>
+      </FormSection>
 
-      <section className="space-y-3 rounded-lg border p-4">
-        <h2 className="text-sm font-medium">Transcription & speech</h2>
+      <FormSection
+        id="sec-speech"
+        title="Transcription & speech"
+        description="Turn-taking, ambience, and transcription behaviour."
+      >
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="STT model">
-            <Input
-              value={value.transcription_config.stt_model}
-              onChange={(event) =>
-                patch({
-                  transcription_config: {
-                    ...value.transcription_config,
-                    stt_model: event.target.value,
-                  },
-                })
-              }
-            />
-          </Field>
-          <Field label="TTS model">
-            <Input
-              value={value.transcription_config.tts_model}
-              onChange={(event) =>
-                patch({
-                  transcription_config: {
-                    ...value.transcription_config,
-                    tts_model: event.target.value,
-                  },
-                })
-              }
-            />
-          </Field>
           <Field label="Ambient sound">
             <select
               className="h-9 w-full rounded-md border px-3 text-sm"
@@ -599,8 +905,9 @@ export function VoiceAgentConfigForm({
                 })
               }
             >
-              {AMBIENT.map((row) => (
-                <option key={row.value || "none"} value={row.value}>
+              <option value="">None</option>
+              {(catalog?.ambient || []).map((row) => (
+                <option key={row.id} value={row.id}>
                   {row.label}
                 </option>
               ))}
@@ -683,11 +990,13 @@ export function VoiceAgentConfigForm({
             }
           />
         </div>
-      </section>
+      </FormSection>
 
-      <section className="space-y-3 rounded-lg border p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">Sub-agents</h2>
+      <FormSection
+        id="sec-subagents"
+        title="Sub-agents"
+        description="Specialist agents the primary assistant can transfer into."
+        actions={
           <Button
             size="sm"
             variant="outline"
@@ -703,7 +1012,8 @@ export function VoiceAgentConfigForm({
           >
             Add sub-agent
           </Button>
-        </div>
+        }
+      >
         {value.sub_agents.length === 0 ? (
           <p className="text-muted-foreground text-sm">No sub-agents configured.</p>
         ) : (
@@ -742,22 +1052,112 @@ export function VoiceAgentConfigForm({
                   }}
                 />
               </Field>
+              {knowledgeSources.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-muted-foreground text-xs">Knowledge sources</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {knowledgeSources.map((source) => (
+                      <label key={source.id} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={row.knowledge_source_ids.includes(source.id)}
+                          onChange={(event) => {
+                            const next = [...value.sub_agents];
+                            next[index] = {
+                              ...row,
+                              knowledge_source_ids: toggleList(
+                                row.knowledge_source_ids,
+                                source.id,
+                                event.target.checked,
+                              ),
+                            };
+                            patch({ sub_agents: next });
+                          }}
+                        />
+                        <span>{source.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           ))
         )}
-      </section>
+      </FormSection>
 
-      <section className="space-y-3 rounded-lg border p-4">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between text-left text-sm font-medium"
-          onClick={() => setAdvancedOpen((open) => !open)}
-        >
-          Advanced
-          <span className="text-muted-foreground text-xs">{advancedOpen ? "Hide" : "Show"}</span>
-        </button>
+      <FormSection
+        id="sec-advanced"
+        title="Advanced"
+        description="LLM / STT / TTS overrides, security, and less-common call behaviour."
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setAdvancedOpen((open) => !open)}
+          >
+            {advancedOpen ? "Hide" : "Show"}
+          </Button>
+        }
+      >
         {advancedOpen ? (
           <div className="space-y-4 pt-2">
+            <div className="space-y-3 rounded-md border p-3">
+              <p className="text-sm font-medium">Pipeline overrides</p>
+              <p className="text-muted-foreground text-xs">
+                Leave a layer on &quot;Platform default&quot; to use curated defaults. Partial
+                overrides fall back for unset layers.
+              </p>
+              <PipelineLayerFields
+                label="LLM"
+                layer="llm"
+                value={value.pipeline.llm}
+                providers={catalog?.llm}
+                customEndpoints={(catalog?.custom_endpoints || []).filter(
+                  (row) => row.kind === "llm" || row.kind === "custom",
+                )}
+                onChange={(next) =>
+                  patch({ pipeline: { ...value.pipeline, llm: next } })
+                }
+              />
+              <PipelineLayerFields
+                label="Speech-to-text"
+                layer="stt"
+                value={value.pipeline.stt}
+                providers={catalog?.stt}
+                customEndpoints={(catalog?.custom_endpoints || []).filter(
+                  (row) => row.kind === "stt" || row.kind === "custom",
+                )}
+                onChange={(next) =>
+                  patch({ pipeline: { ...value.pipeline, stt: next } })
+                }
+              />
+              <PipelineLayerFields
+                label="Text-to-speech"
+                layer="tts"
+                value={value.pipeline.tts}
+                providers={catalog?.tts}
+                customEndpoints={(catalog?.custom_endpoints || []).filter(
+                  (row) => row.kind === "tts" || row.kind === "custom",
+                )}
+                showVoice
+                onChange={(next) =>
+                  patch({ pipeline: { ...value.pipeline, tts: next } })
+                }
+              />
+              <Field label="Temperature">
+                <Input
+                  type="number"
+                  min={0}
+                  max={2}
+                  step={0.1}
+                  value={value.temperature}
+                  onChange={(event) =>
+                    patch({ temperature: Number(event.target.value) })
+                  }
+                />
+              </Field>
+            </div>
             <Field label="Welcome message">
               <Textarea
                 rows={2}
@@ -869,8 +1269,12 @@ export function VoiceAgentConfigForm({
               />
             </div>
           </div>
-        ) : null}
-      </section>
-    </div>
+        ) : (
+          <p className="text-muted-foreground text-sm">
+            Expand to override speech models/voices or edit call security.
+          </p>
+        )}
+      </FormSection>
+    </SectionRailLayout>
   );
 }

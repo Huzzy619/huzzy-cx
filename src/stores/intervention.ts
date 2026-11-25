@@ -1,19 +1,25 @@
 import { create } from "zustand";
 
-export type InterventionMode = "monitor" | "whisper" | "barge" | "takeover";
+/**
+ * Supervisor intervention state. Only Monitor (listen-only) has backend support today
+ * (`POST /workspace/interactions/{id}/listen`). Whisper, Barge and Takeover are not offered
+ * until the API can enforce who hears whom.
+ */
+export interface MonitorSession {
+  interactionId: string;
+  customerName: string;
+  url: string;
+  token: string;
+}
 
-export interface InterventionStore {
-  mode: InterventionMode | null;
-  supervisor: string;
-  agentName: string;
-  start: (mode: InterventionMode, supervisor: string, agentName: string) => void;
+interface InterventionStore {
+  monitor: MonitorSession | null;
+  start: (session: MonitorSession) => void;
   stop: () => void;
 }
 
 export const useInterventionStore = create<InterventionStore>((set) => ({
-  mode: null,
-  supervisor: "Amaka Nwosu",
-  agentName: "",
-  start: (mode, supervisor, agentName) => set({ mode, supervisor, agentName }),
-  stop: () => set({ mode: null, agentName: "" }),
+  monitor: null,
+  start: (monitor) => set({ monitor }),
+  stop: () => set({ monitor: null }),
 }));

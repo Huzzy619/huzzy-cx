@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 
 import { Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
-import { SettingsNav } from "@/components/settings-nav";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,6 +19,7 @@ export default function OrganisationPage() {
   const [name, setName] = useState("");
   const [country, setCountry] = useState("");
   const [timezone, setTimezone] = useState("");
+  const [billingEmail, setBillingEmail] = useState("");
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [loading, setLoading] = useState(true);
@@ -33,6 +33,7 @@ export default function OrganisationPage() {
         setName(organisation.name ?? "");
         setCountry(organisation.country_code ?? "");
         setTimezone(organisation.default_timezone ?? "");
+        setBillingEmail(organisation.billing_email ?? "");
         setError("");
       })
       .catch((caught) => {
@@ -50,12 +51,14 @@ export default function OrganisationPage() {
           name,
           country_code: country,
           default_timezone: timezone,
+          billing_email: billingEmail,
         }),
       });
       setRecord(updated);
       setName(updated.name);
       setCountry(updated.country_code);
       setTimezone(updated.default_timezone);
+      setBillingEmail(updated.billing_email ?? "");
       setToast("Organisation saved.");
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not save the organisation.");
@@ -64,9 +67,12 @@ export default function OrganisationPage() {
 
   return (
     <main className="space-y-6">
-      <PageHeader title="Organisation" description="Name, country and the default timezone." />
-      <SettingsNav />
-      <Card>
+      <PageHeader
+        title="Organisation"
+        eyebrow="Settings"
+        description="Workspace profile and billing contact."
+      />
+      <Card className="rounded-2xl shadow-sm">
         <CardHeader>
           <CardTitle>Company profile</CardTitle>
           <CardDescription>
@@ -78,6 +84,7 @@ export default function OrganisationPage() {
             <Label htmlFor="org-name">Organisation name</Label>
             <Input
               id="org-name"
+              data-cy="org-name"
               value={name}
               disabled={loading || !canManage}
               onChange={(event) => setName(event.target.value)}
@@ -104,11 +111,28 @@ export default function OrganisationPage() {
               />
             </div>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="org-billing-email">Billing email</Label>
+            <Input
+              id="org-billing-email"
+              type="email"
+              value={billingEmail}
+              disabled={loading || !canManage}
+              onChange={(event) => setBillingEmail(event.target.value)}
+            />
+            <p className="text-muted-foreground text-xs">
+              Used for Paystack checkout and billing-related receipts.
+            </p>
+          </div>
           {error ? <p className="text-sm text-red-600">{error}</p> : null}
           {!canManage ? (
             <p className="text-muted-foreground text-xs">Only the owner can edit organisation details.</p>
           ) : null}
-          <Button disabled={loading || !canManage || !name.trim()} onClick={() => void save()}>
+          <Button
+            variant="brand"
+            disabled={loading || !canManage || !name.trim()}
+            onClick={() => void save()}
+          >
             Save organisation
           </Button>
         </CardContent>

@@ -35,14 +35,9 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
 
   const commands = useMemo<PaletteCommand[]>(() => {
+    const title = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
     const navigation: PaletteCommand[] = navByPersona[persona].flatMap((group) =>
-      group.items.map((item) => ({
-        id: item.href,
-        label: item.label,
-        hint: item.href,
-        href: item.href,
-        group: group.title,
-      })),
+      group.items.map((item) => ({ id: item.href, label: item.label, hint: title(group.title), href: item.href, group: group.title })),
     );
     return navigation;
   }, [persona]);
@@ -103,7 +98,7 @@ export function CommandPalette({
       >
         <Command shouldFilter={false} className="rounded-lg border-0 shadow-none">
           <CommandInput
-            placeholder="Search pages…"
+            placeholder="Search pages and settings…"
             value={query}
             onValueChange={setQuery}
             autoFocus

@@ -55,12 +55,13 @@ export default function LoginPage() {
           Sign in to your Kora CX workspace to continue.
         </p>
 
-        <form onSubmit={submit}>
+        <form onSubmit={submit} data-cy="login-form">
           <Label htmlFor="email" className="text-muted-foreground mb-1.5 text-[11.5px] font-bold">
             Work email
           </Label>
           <Input
             id="email"
+            data-cy="login-email"
             type="email"
             autoComplete="email"
             placeholder="you@company.com"
@@ -78,6 +79,7 @@ export default function LoginPage() {
           </Label>
           <PasswordInput
             id="password"
+            data-cy="login-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             placeholder="Enter your password"
@@ -93,9 +95,19 @@ export default function LoginPage() {
             Forgot password?
           </Link>
 
-          {error ? <p className="text-destructive mb-3 text-xs">{error}</p> : null}
+          {error ? (
+            <p role="alert" className="text-destructive mb-3 text-xs">
+              {error}
+            </p>
+          ) : null}
 
-          <Button className="h-11 w-full" size="lg" type="submit" disabled={submitting}>
+          <Button
+            data-cy="login-submit"
+            className="h-11 w-full"
+            size="lg"
+            type="submit"
+            disabled={submitting}
+          >
             {submitting ? "Signing in…" : "Continue to workspace"} <ArrowRight size={16} />
           </Button>
         </form>

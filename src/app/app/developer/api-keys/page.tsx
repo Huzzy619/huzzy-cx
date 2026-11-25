@@ -4,6 +4,7 @@ import { Check, Copy, KeyRound, Plus, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionDialog, Toast } from "@/components/action-dialog";
+import { PlanGate } from "@/components/console/plan-gate";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ import {
   type ApiScope,
   createApiKey,
   errorText,
+  isPlanGated,
   listApiKeys,
   listApiScopes,
   relativeTime,
@@ -119,11 +121,19 @@ export default function ApiKeysPage() {
         title="API keys"
         description="Authenticate server-to-server requests. Secrets are shown once."
         actions={
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button onClick={() => setCreateOpen(true)} disabled={isPlanGated(error)}>
             <Plus size={14} /> Create key
           </Button>
         }
       />
+
+      {isPlanGated(error) ? (
+        <PlanGate
+          title="API keys aren’t available on your current plan"
+          description="Your workspace’s plan doesn’t currently include the Developer API. Compare plans to see what’s included."
+          ctaLabel="See plans"
+        />
+      ) : null}
 
       <div className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
         <ShieldAlert size={14} className="mt-0.5 shrink-0" />
@@ -131,7 +141,7 @@ export default function ApiKeysPage() {
         rate limited; over-limit requests receive 429 with a Retry-After header.
       </div>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error && !isPlanGated(error) ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
 
       <Card className="gap-0 overflow-hidden py-0">
         <CardContent className="divide-y p-0">
@@ -139,7 +149,9 @@ export default function ApiKeysPage() {
             <p className="text-muted-foreground px-4 py-6 text-sm">Loading API keys…</p>
           ) : keys.length === 0 ? (
             <p className="text-muted-foreground px-4 py-6 text-sm">
-              No API keys yet. Create one to call the public API.
+              {isPlanGated(error)
+                ? "Keys you create will be listed here once the Developer API is enabled."
+                : "No API keys yet. Create one to call the public API."}
             </p>
           ) : (
             keys.map((key) => (

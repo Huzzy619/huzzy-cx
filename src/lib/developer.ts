@@ -51,7 +51,10 @@ export interface PortalSession {
 
 export const listApiKeys = () => tenantPage<ApiKey>("/developers/api-keys?page_size=100");
 
-export const listApiScopes = () => tenantApi<ApiScope[]>("/developers/api-scopes");
+export const listApiScopes = async () => {
+  const scopes = await tenantApi<ApiScope[] | { items?: ApiScope[] }>("/developers/api-scopes");
+  return Array.isArray(scopes) ? scopes : (scopes?.items ?? []);
+};
 
 export const createApiKey = (body: {
   name: string;
@@ -67,7 +70,10 @@ export const revokeApiKey = (id: string) =>
   tenantApi<ApiKey>(`/developers/api-keys/${id}`, { method: "DELETE" });
 
 export const listWebhookEvents = async () =>
-  (await tenantApi<{ events: WebhookEventType[] }>("/developers/webhook-events")).events;
+  (await tenantApi<{ events?: WebhookEventType[] }>("/developers/webhook-events"))?.events ?? [];
+
+/** True when the API says this workspace's plan doesn't include the Developer API. */
+export const isPlanGated = (message: string) => /not included in the current plan/i.test(message);
 
 export const getWebhookHealth = () => tenantApi<WebhookHealth>("/developers/webhook-health");
 
