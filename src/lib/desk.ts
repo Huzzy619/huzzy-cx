@@ -30,6 +30,8 @@ export type JoinInfo = {
   token: string;
   livekit_url: string;
   can_publish: boolean;
+  /** False when the platform could not take the AI out of the room. */
+  assistant_removed?: boolean;
 };
 
 export type InteractionContext = {

@@ -8,14 +8,16 @@ Not page-load smoke only. Specs exercise:
 
 - Auth register/login/logout, password reset, MFA TOTP challenge, invites, multi-org switch
 - RBAC PersonaGate per role
-- Settings CRUD (org, team invite/suspend, security password, centres, trunks, integrations tabs, billing top-up initiation, compliance export)
-- Designer create/save/publish voice agents, test-chat, workflow create/validate/save, campaigns
-- Desk presence + seeded offer accept/reject + wrap-up
-- Supervisor queues, approvals reject flow
-- Customers/activity/interaction detail from seeded data
-- Developer API key create/revoke
+- Settings CRUD (org, team invite/suspend and Free-plan seat refusal, security password, centres, trunks and number routing, integrations tabs, billing, compliance export), with the sidebar as the only settings nav
+- Billing: payments-disabled state, preset top-up (amount + idempotency key), custom-amount validation. The spec patches `/billing/status` to enable the form and stubs the top-up request
+- Designer create/save/publish voice agents, test-chat, workflow create and editor behaviour, campaigns
+- Escalation desk: presence, seeded offer accept/reject, call dock, wrap-up
+- Supervisor queues; approvals (real reject, 503 when the workflow can't be notified, ineligible roles disabled); quality reviews (scored and not-yet-scored)
+- Customers, activity, history, reports and interaction detail (including Listen live permissions) from seeded data
+- Developer API keys and webhooks on Free and Starter plans
+- App shell: 404, command palette, `/app/setup` redirect
 
-Quarantined / partial: hardware WebAuthn, real Paystack card entry, LiveKit audio quality (accept may fall back to a synthetic join payload if LiveKit mint fails).
+Quarantined / partial: hardware WebAuthn, real Paystack card entry, LiveKit audio quality (accept may fall back to a synthetic join payload if LiveKit mint fails). Chrome is launched with a fake microphone so the desk can join a local LiveKit room.
 
 ## Prerequisites
 
@@ -54,8 +56,11 @@ npm run cy:run
 | `cy.task('db:latestOtp')` | Known email OTP in Postgres |
 | `cy.task('db:verifyEmail')` | Mark email verified in DB (avoids /email/verify IP throttle) |
 | `cy.task('db:clearAuthThrottles')` | Clear OTP/email-verify throttle keys for UI verify flows |
-| `cy.task('db:setOrganisationPlan')` | Raise free-plan seat cap so invites/RBAC personas work |
+| `cy.task('db:setOrganisationPlan')` | Set the org plan, e.g. to raise the Free seat cap so invites/RBAC personas work |
 | `cy.pickSelectOption` | Radix Select pick + wait for listbox close |
+| `cy.selectByLabel` | Radix Select chosen by keyboard (use when clicking an option does nothing) |
+| `cy.setPlan` | Change the test org's plan (`apiRegister` puts new orgs on Business) |
+| `cy.seedQualityReview` | Quality evaluation for a seeded interaction |
 | `cy.enrollTotp` / `cy.totpCode` | MFA seed + current code |
 | `cy.seedDeskOffer` | Offered desk assignment for an agent |
 | `cy.seedApproval` | Pending high-risk refund for approvals |

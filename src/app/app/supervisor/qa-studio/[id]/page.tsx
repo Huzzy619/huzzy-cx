@@ -13,7 +13,7 @@ import { tenantApi, tenantPage } from "@/lib/api";
 import { StatusBadge } from "@/components/console/list-shell";
 import { humanize } from "@/lib/format";
 import { maskPII } from "@/lib/pii";
-import { isPlaceholderScore, rubricLabel, scoreTone, type Evaluation } from "@/lib/qa";
+import { rubricLabel, scoreTone, type Evaluation } from "@/lib/qa";
 import { cn } from "@/lib/utils";
 
 
@@ -89,16 +89,10 @@ export default function QaEvaluationPage() {
             actions={
               <div className="flex items-center gap-2">
                 <StatusBadge status={evaluation.status} />
-                {isPlaceholderScore(evaluation) ? (
-                  <Badge variant="outline" className="text-muted-foreground">Not scored yet</Badge>
-                ) : (
-                  <>
-                    <span className="text-2xl font-semibold tabular-nums">{evaluation.total_score}</span>
-                    <Badge variant="outline" className={scoreTone(evaluation.total_score).className}>
-                      {scoreTone(evaluation.total_score).label}
-                    </Badge>
-                  </>
-                )}
+                <span className="text-2xl font-semibold tabular-nums">{evaluation.total_score}</span>
+                <Badge variant="outline" className={scoreTone(evaluation.total_score).className}>
+                  {scoreTone(evaluation.total_score).label}
+                </Badge>
               </div>
             }
           />
@@ -135,29 +129,23 @@ export default function QaEvaluationPage() {
                 <CardDescription>How the conversation scored on each part of the rubric</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4 text-sm">
-                {isPlaceholderScore(evaluation) ? (
-                  <p className="text-muted-foreground">
-                    Automatic scoring hasn’t run for this conversation yet, so there is no breakdown to show.
-                  </p>
-                ) : (
-                  <ul className="space-y-3">
-                    {Object.entries(evaluation.score_breakdown ?? {}).map(([name, value]) => {
-                      const max = 20;
-                      const pct = Math.min(100, Math.round((value / max) * 100));
-                      return (
-                        <li key={name} className="space-y-1">
-                          <div className="flex justify-between gap-3">
-                            <span>{name}</span>
-                            <span className="font-medium tabular-nums">{value}/{max}</span>
-                          </div>
-                          <div className="bg-muted h-2 overflow-hidden rounded-full" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max} aria-label={name}>
-                            <div className={cn("h-full rounded-full", pct >= 85 ? "bg-emerald-500" : pct >= 70 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${pct}%` }} />
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                <ul className="space-y-3">
+                  {Object.entries(evaluation.score_breakdown ?? {}).map(([name, value]) => {
+                    const max = 20;
+                    const pct = Math.min(100, Math.round((value / max) * 100));
+                    return (
+                      <li key={name} className="space-y-1">
+                        <div className="flex justify-between gap-3">
+                          <span>{name}</span>
+                          <span className="font-medium tabular-nums">{value}/{max}</span>
+                        </div>
+                        <div className="bg-muted h-2 overflow-hidden rounded-full" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max} aria-label={name}>
+                          <div className={cn("h-full rounded-full", pct >= 85 ? "bg-emerald-500" : pct >= 70 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${pct}%` }} />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
                 <Button variant="outline" size="sm" asChild>
                   <Link href={`/app/interactions/${evaluation.interaction_id}`}>
                     Open full conversation

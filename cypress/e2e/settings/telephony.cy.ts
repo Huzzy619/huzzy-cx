@@ -12,7 +12,10 @@ const createTrunk = (number: string) => {
     if ($body.find("#trunk-did").length) cy.get("#trunk-did").clear().type(number);
   });
   cy.pickSelectOption(0);
-  cy.contains("button", /Create trunk|Create|Save/i).click();
+  // An unprotected trunk cannot be submitted.
+  cy.contains("button", /Create trunk/i).should("be.disabled");
+  cy.get("#trunk-allowed").type("203.0.113.10");
+  cy.contains("button", /Create trunk/i).click();
   cy.contains(name, { timeout: 20000 }).should("exist");
   return cy.wrap(name);
 };

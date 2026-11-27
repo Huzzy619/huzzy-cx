@@ -30,7 +30,6 @@ describe("Settings · Billing", () => {
         lago_configured: true,
         pending_lago_top_up: true,
         checkout_url: null,
-        cloud_simulations: { enabled: false, org_flag: false, platform_enabled: false, credits_per_text_run: 25, credits_per_audio_run: 50 },
       },
     }).as("topUp");
 

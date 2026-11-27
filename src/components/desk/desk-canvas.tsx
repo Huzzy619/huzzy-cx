@@ -155,6 +155,10 @@ export function DeskCanvas() {
       setActive({ assignmentId: offer.id, interactionId: offer.interaction_id, url: join.livekit_url, token: join.token, acceptedAt: Date.now() });
       setPhase(join.token && join.livekit_url ? "live" : "wrapup");
       if (!join.token) addEvent("No audio room was provided for this offer. You can still wrap up.");
+      if (join.assistant_removed === false) {
+        addEvent("The AI assistant could not be removed and may still be speaking on this call.");
+        setToast("The AI assistant is still on this call. Tell your supervisor if it keeps talking.");
+      }
     } catch (caught) {
       setOffersError(caught instanceof ApiError ? caught.message : "Could not accept the offer.");
       void refreshOffers();

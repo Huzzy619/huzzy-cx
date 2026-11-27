@@ -34,13 +34,6 @@ type Credits = {
   top_up_credits?: number | null;
   top_up_amount_cents?: number | null;
   top_up_currency?: string | null;
-  cloud_simulations: {
-    enabled: boolean;
-    org_flag: boolean;
-    platform_enabled: boolean;
-    credits_per_text_run: number;
-    credits_per_audio_run: number;
-  };
   whatsapp_voice?: {
     enabled: boolean;
     org_flag: boolean;
@@ -417,7 +410,6 @@ export default function BillingPage() {
     }
   }
 
-  const cloud = credits?.cloud_simulations;
   const whatsappVoice = credits?.whatsapp_voice;
   const paymentsEnabled = status?.lago_configured ?? credits?.lago_configured ?? false;
   const lagoLinked = status?.lago_linked ?? credits?.lago_linked ?? false;
@@ -434,7 +426,7 @@ export default function BillingPage() {
       <PageHeader
         title="Billing & usage"
         eyebrow="Settings"
-        description="Manage your subscription and prepaid simulation credits."
+        description="Manage your subscription and prepaid usage credits."
       />
 
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
@@ -697,9 +689,9 @@ export default function BillingPage() {
       <section className="rounded-2xl border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold">Simulation credits</h2>
+            <h2 className="text-sm font-semibold">Usage credits</h2>
             <p className="text-muted-foreground mt-1 text-sm">
-              {credits?.message || "Prepaid credits for Cloud graded simulations."}
+              {credits?.message || "Prepaid credits for usage-based features."}
             </p>
           </div>
           <span className="bg-muted text-muted-foreground grid size-10 place-items-center rounded-xl">
@@ -712,13 +704,7 @@ export default function BillingPage() {
           <span className="text-muted-foreground ml-2 text-base font-normal">credits</span>
         </p>
 
-        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-          <div className="rounded-xl border p-3">
-            <p className="text-muted-foreground text-xs">Cloud text / audio</p>
-            <p className="mt-1 font-medium">
-              {cloud?.credits_per_text_run ?? "—"} / {cloud?.credits_per_audio_run ?? "—"} credits
-            </p>
-          </div>
+        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
           <div className="rounded-xl border p-3">
             <p className="text-muted-foreground text-xs">WhatsApp Voice</p>
             <p className="mt-1 font-medium">
@@ -742,9 +728,7 @@ export default function BillingPage() {
         </div>
 
         <p className="text-muted-foreground mt-3 text-sm">
-          Interactive Kora test calls and chat tests do not use credits. Platform Cloud sims:{" "}
-          {cloud ? (cloud.platform_enabled ? "on" : "off") : "—"} · Workspace flag:{" "}
-          {cloud ? (cloud.org_flag ? "on" : "off") : "—"}.
+          Browser test calls and chat tests do not use credits.
         </p>
 
         {credits?.pending_lago_top_up ? (
@@ -922,7 +906,7 @@ export default function BillingPage() {
           error={ledgerError}
           searchPlaceholder="Search activity…"
           emptyTitle="No credit activity yet"
-          emptyDescription="Top-ups and simulation usage will appear here with the running balance."
+          emptyDescription="Top-ups and usage will appear here with the running balance."
           toolbar={
             <Select
               value={ledgerDirection}

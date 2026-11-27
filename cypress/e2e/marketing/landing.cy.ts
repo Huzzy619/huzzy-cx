@@ -5,6 +5,9 @@ describe("Marketing landing", () => {
     cy.visit("/");
     cy.contains("kora").should("be.visible");
     cy.contains("a", "Log in").should("have.attr", "href", "/login");
-    cy.contains("a", /Book demo|Request/i).should("exist");
+    // The header's call to action; the footer repeats the wording, so scope to the header.
+    cy.get("header").contains("a", /Book a demo/i).should("be.visible").and("have.attr", "href", "/contact").click();
+    cy.location("pathname").should("eq", "/contact");
+    cy.get("h1").should("be.visible");
   });
 });

@@ -2,10 +2,14 @@
 
 describe("Settings · Security", () => {
   it("updates password from security page → new credentials work", () => {
+    const first = "Cypress1!Test";
     const next = "Cypress8!Secure";
-    cy.loginSession("owner").then((session) => {
+    // Its own account: changing the password revokes sessions, which would break
+    // every later test that reuses the shared cached owner.
+    cy.apiRegister({ password: first, fullName: "Cypress Password Owner" }).then((account) => {
+      cy.loginSession("owner", { email: account.email, password: first });
       cy.visitApp("/app/settings/security");
-      cy.get("#current").type(session.password);
+      cy.get("#current").type(first);
       cy.get("#new").type(next);
       cy.get("#confirm").type(next);
       cy.contains("button", /Update password/i).click();
@@ -14,7 +18,7 @@ describe("Settings · Security", () => {
       cy.request({
         method: "POST",
         url: `${api}/api/v1/auth/login`,
-        body: { email: session.email, password: next },
+        body: { email: account.email, password: next },
       }).its("status").should("eq", 200);
     });
   });

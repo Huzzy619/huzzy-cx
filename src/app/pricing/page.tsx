@@ -6,8 +6,7 @@ import {
   Check,
   CreditCard,
   MessageSquare,
-  Sparkles,
-} from "lucide-react";
+  } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -203,13 +202,12 @@ export default function PricingPage() {
                 <em className="text-brand not-italic">usage.</em>
               </h2>
               <p className="text-muted-foreground max-w-sm text-sm leading-relaxed">
-                Cloud simulations and WhatsApp Voice use a separate prepaid credit balance. The Billing page shows the current credit rates and checkout quote before payment.
+                WhatsApp Voice uses a separate prepaid credit balance. The Billing page shows the current credit rates and checkout quote before payment.
               </p>
             </div>
 
-            <div className="mt-12 grid gap-4 sm:grid-cols-2">
+            <div className="mt-12 grid max-w-md gap-4">
               {[
-                { icon: Sparkles, label: "Cloud simulations", unit: "charged in prepaid credits" },
                 { icon: MessageSquare, label: "WhatsApp Voice", unit: "charged in prepaid credits when enabled" },
               ].map(({ icon: Icon, label, unit }) => (
                 <div

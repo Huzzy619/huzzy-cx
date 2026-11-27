@@ -19,17 +19,20 @@ describe("Campaigns", () => {
           contact_centre_id: agent.contact_centre_id,
           name: `Outbound ${Date.now()}`,
           numbers: [`+23480${Date.now().toString().slice(-8)}`],
+          // Inbound trunks must be protected; this is a documentation-range address.
+          allowed_addresses: ["203.0.113.10"],
         });
         cy.visitApp("/app/designer/campaigns/new");
         cy.get("input, textarea").filter(":visible").first().clear().type(`Campaign ${Date.now()}`);
-        cy.get("[role='combobox']").then(($boxes) => {
-          const count = Math.min($boxes.length, 3);
-          Cypress._.times(count, (index) => {
-            cy.pickSelectOption(index);
-          });
-        });
-        cy.contains("button", /Create campaign|Create/i).click({ force: true });
-        cy.location("pathname", { timeout: 30000 }).should("match", /campaigns\/(.+)/);
+        // Purpose, centre, channel and agent are pre-selected. Wait for the lists behind
+        // them to load rather than clicking through dropdowns that are still changing.
+        cy.contains("[role='combobox']", /voice · \+\d+/, { timeout: 20000 }).should("be.visible");
+        cy.contains("[role='combobox']", /Agent \d+/).should("be.visible");
+        cy.intercept("POST", "**/campaigns").as("createCampaign");
+        cy.contains("button", /^Create campaign$/).should("be.enabled").click();
+        cy.wait("@createCampaign").its("response.statusCode").should("eq", 201);
+        // "campaigns/new" is where we started, so require a real campaign id.
+        cy.location("pathname", { timeout: 30000 }).should("match", /campaigns\/[0-9a-f-]{36}$/);
         cy.contains(/Campaign|Audience|Start|Pause|Approve|Bind/i).should("be.visible");
       });
     });

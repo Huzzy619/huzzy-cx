@@ -52,6 +52,9 @@ type WhatsAppConnection = {
 };
 type TwilioNumber = { sid: string; e164: string; friendly_name: string };
 
+/** "203.0.113.10, 198.51.100.0/24" → list; commas, spaces or new lines. */
+const parseAddresses = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+
 export default function TelephonyPage() {
   const [trunks, setTrunks] = useState<Trunk[]>([]);
   const [whatsapp, setWhatsapp] = useState<WhatsAppConnection[]>([]);
@@ -59,6 +62,9 @@ export default function TelephonyPage() {
   const [name, setName] = useState("");
   const [centreId, setCentreId] = useState("");
   const [did, setDid] = useState("");
+  const [allowedAddresses, setAllowedAddresses] = useState("");
+  const [sipUsername, setSipUsername] = useState("");
+  const [sipPassword, setSipPassword] = useState("");
   const [twilioSid, setTwilioSid] = useState("");
   const [twilioToken, setTwilioToken] = useState("");
   const [twilioName, setTwilioName] = useState("");
@@ -116,10 +122,16 @@ export default function TelephonyPage() {
           contact_centre_id: centreId,
           name,
           numbers: did ? [did] : [],
+          allowed_addresses: parseAddresses(allowedAddresses),
+          auth_username: sipUsername.trim(),
+          auth_password: sipPassword,
         }),
       });
       setName("");
       setDid("");
+      setAllowedAddresses("");
+      setSipUsername("");
+      setSipPassword("");
       setToast("Trunk created.");
       await load();
     } catch (caught) {
@@ -436,10 +448,33 @@ export default function TelephonyPage() {
             <Label htmlFor="trunk-did">First number</Label>
             <Input id="trunk-did" value={did} onChange={(event) => setDid(event.target.value)} />
           </div>
+          <div className="space-y-1.5 sm:col-span-3">
+            <Label htmlFor="trunk-allowed">Carrier IP addresses</Label>
+            <Input
+              id="trunk-allowed"
+              value={allowedAddresses}
+              onChange={(event) => setAllowedAddresses(event.target.value)}
+              placeholder="203.0.113.10, 198.51.100.0/24"
+              aria-describedby="trunk-protection-hint"
+            />
+            <p id="trunk-protection-hint" className="text-muted-foreground text-xs">
+              Required unless you set a SIP username and password below. Without either, anyone who found
+              the trunk could call your agent.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="trunk-username">SIP username</Label>
+            <Input id="trunk-username" autoComplete="off" value={sipUsername} onChange={(event) => setSipUsername(event.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="trunk-password">SIP password</Label>
+            <Input id="trunk-password" type="password" autoComplete="new-password" value={sipPassword} onChange={(event) => setSipPassword(event.target.value)} />
+          </div>
           <Button
             variant="brand"
+            className="self-end"
             onClick={() => void createTrunk()}
-            disabled={!name || !centreId}
+            disabled={!name || !centreId || !(parseAddresses(allowedAddresses).length || (sipUsername.trim() && sipPassword))}
           >
             <Plus size={16} /> Create trunk
           </Button>

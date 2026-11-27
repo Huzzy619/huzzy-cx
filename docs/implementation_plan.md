@@ -1,3 +1,5 @@
+> **Target design, not current behaviour (note added 26 Nov 2026).** Parts of this are not built, including Whisper and Barge-In supervision. For what the app does today see the [README](../README.md#console) and the [UI audit](ui-ux-audit.md).
+
 # Kora CX — Next.js Frontend Implementation Plan
 
 **Version:** 0.1  

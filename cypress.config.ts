@@ -404,7 +404,7 @@ print(json.dumps({
   return parseJson(djangoShell(script));
 }
 
-/** A scored quality review. rubric "stub" reproduces the backend placeholder grader. */
+/** A scored quality review, as a reviewer would record it. */
 function seedQualityReview({
   organisationId,
   interactionId,
@@ -420,14 +420,13 @@ function seedQualityReview({
 import json
 from apps.interactions.models import Interaction, QualityEvaluation
 interaction = Interaction.objects.get(pk=${JSON.stringify(interactionId)}, organisation_id=${JSON.stringify(organisationId)})
-stub = ${JSON.stringify(rubric)} == "stub"
 row = QualityEvaluation.objects.create(
     organisation_id=${JSON.stringify(organisationId)},
     interaction=interaction,
     rubric_key=${JSON.stringify(rubric)},
-    total_score=0 if stub else ${score},
-    score_breakdown={"stub": 0} if stub else {"Accuracy": 14, "Empathy & tone": 12, "Greeting & ID&V": 8, "Policy compliance": 12, "Understanding need": 15},
-    status="draft" if stub else "final",
+    total_score=${score},
+    score_breakdown={"Accuracy": 14, "Empathy & tone": 12, "Greeting & ID&V": 8, "Policy compliance": 12, "Understanding need": 15},
+    status="final",
 )
 print(json.dumps({"evaluation_id": str(row.id)}))
 `;

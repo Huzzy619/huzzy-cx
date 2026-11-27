@@ -225,6 +225,20 @@ function layerToApi(
   return payload;
 }
 
+/** Mirrors the platform's rule: nothing is recorded unless the agent asks. */
+function recordingSummary(value: {
+  recording_required: boolean;
+  recording_disclosure: string;
+  read_recording_disclosure: boolean;
+  simulation_recording: boolean;
+}) {
+  const discloses = value.read_recording_disclosure && value.recording_disclosure.trim() !== "";
+  const calls = value.recording_required || discloses;
+  if (calls) return "Calls are recorded.";
+  if (value.read_recording_disclosure) return "Calls are not recorded: add the disclosure text to read.";
+  return value.simulation_recording ? "Only test calls are recorded." : "Calls are not recorded.";
+}
+
 export function configFromApi(raw: Record<string, unknown> | null | undefined): VoiceAgentConfigFormState {
   const base = structuredClone(DEFAULT_FORM_STATE);
   if (!raw || typeof raw !== "object") return base;
@@ -852,8 +866,11 @@ export function VoiceAgentConfigForm({
       </FormSection>
 
       <FormSection id="sec-recording" title="Recording" description="Disclosure and recording policy.">
+        <p className="text-sm text-muted-foreground" data-cy="recording-state" aria-live="polite">
+          {recordingSummary(value)}
+        </p>
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor="recording_required">Recording required</Label>
+          <Label htmlFor="recording_required">Record every call from the start</Label>
           <Switch
             id="recording_required"
             checked={value.recording_required}
@@ -877,7 +894,7 @@ export function VoiceAgentConfigForm({
           />
         </Field>
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor="read_recording_disclosure">Speak disclosure before recording</Label>
+          <Label htmlFor="read_recording_disclosure">Read the disclosure to callers and record</Label>
           <Switch
             id="read_recording_disclosure"
             checked={value.read_recording_disclosure}

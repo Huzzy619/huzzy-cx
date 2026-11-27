@@ -22,18 +22,12 @@ describe("Quality reviews", () => {
     });
   });
 
-  it("the backend's placeholder grade is shown honestly as 'Not scored yet'", () => {
-    cy.loginSession("owner").then((session) => {
-      const customerName = `Stub ${Date.now()}`;
-      cy.seedCustomerInteraction(session, { customerName }).then((seed) => {
-        // Reproduces what the post-call pipeline writes today: rubric "stub", score 0, status draft.
-        cy.seedQualityReview(session, seed.interaction_id, { rubric: "stub" });
-        cy.visitApp("/app/supervisor/qa-studio");
-        cy.contains("tr", customerName, { timeout: 20000 }).should("contain", "Not scored yet").and("not.contain", "Needs review");
-        cy.contains("tr", customerName).find('a[href*="/app/supervisor/qa-studio/"]').first().click();
-        cy.contains(/Automatic scoring hasn.t run for this conversation yet/i).should("be.visible");
-        cy.get('[role="progressbar"]').should("not.exist");
-      });
-    });
+  it("with no reviews it says calls aren't graded automatically", () => {
+    cy.loginSession("owner");
+    // The shared workspace has reviews from the test above, so empty the response.
+    cy.intercept("GET", "**/interactions/quality*", { items: [], meta: { page: 1, page_size: 100, total: 0 } });
+    cy.visitApp("/app/supervisor/qa-studio");
+    cy.contains(/Automatic grading isn.t available yet/i, { timeout: 20000 }).should("be.visible");
+    cy.contains("Average score").should("not.exist");
   });
 });

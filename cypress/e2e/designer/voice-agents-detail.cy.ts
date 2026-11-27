@@ -28,22 +28,82 @@ describe("Voice agent detail", () => {
     });
   });
 
-  it("opens Simulation → test-chat round trip", () => {
+  /** Open the chat test of a freshly published agent and send one message. */
+  const sendChatMessage = (message: string) => {
     cy.loginSession("owner").then((session) => {
       cy.createPublishedVoiceAgent(session).then((agent) => {
         cy.visitApp(`/app/designer/voice-agents/${agent.id}`);
         cy.contains("button", /^Simulation$/i).click();
-        cy.contains("button", /^Chat$/i).click({ force: true });
-        cy.intercept("POST", "**/test-chat").as("testChat");
-        cy.get("textarea, input[placeholder*='message' i], input[placeholder*='chat' i]")
-          .filter(":visible")
-          .first()
-          .type("Hello, I need help with my account{enter}", { force: true });
-        cy.contains("button", /Send|Chat/i).then(($btn) => {
-          if ($btn.length) cy.wrap($btn).click({ force: true });
-        });
-        cy.wait("@testChat", { timeout: 30000 }).its("response.statusCode").should("be.oneOf", [200, 201]);
+        cy.contains("button", /^Chat$/i).click();
+        cy.get('textarea[placeholder*="customer message" i]').should("be.visible").type(`${message}{enter}`);
+      });
+    });
+  };
+
+  it("opens Simulation → test-chat round trip with a real model reply", () => {
+    cy.intercept("POST", "**/test-chat").as("testChat");
+    sendChatMessage("Hello, I need help with my account");
+    cy.wait("@testChat", { timeout: 40000 }).then(({ response }) => {
+      expect(response?.statusCode).to.eq(200);
+      expect(response?.body.reply).to.be.a("string").and.not.be.empty;
+      cy.contains(response?.body.reply.slice(0, 40)).should("be.visible");
+    });
+  });
+
+  it("says so when the model does not answer, and keeps the message to retry", () => {
+    // Test-only stand-in for a model outage.
+    cy.intercept("POST", "**/test-chat", {
+      statusCode: 503,
+      body: { detail: "The AI model did not answer. Check AI_MODEL and its API key." },
+    }).as("testChat");
+    sendChatMessage("Hello, are you there?");
+    cy.wait("@testChat");
+    cy.contains('[role="alert"]', "The AI model did not answer").should("be.visible");
+    cy.get('textarea[placeholder*="customer message" i]').should("have.value", "Hello, are you there?");
+  });
+
+  it("shows what will be recorded, and exports scenarios for the LiveKit simulator", () => {
+    cy.loginSession("owner").then((session) => {
+      cy.createPublishedVoiceAgent(session, `Recorder ${Date.now()}`).then((agent) => {
+        cy.visitApp(`/app/designer/voice-agents/${agent.id}`);
+        cy.contains("button", /Configure/i).click({ force: true });
+        cy.get('[data-cy="recording-state"]').scrollIntoView().should("contain", "Calls are not recorded.");
+        cy.get("#recording_required").click();
+        cy.get('[data-cy="recording-state"]').should("contain", "Calls are recorded.");
+
+        cy.contains("button", /^Simulation$/i).click();
+        cy.get('[data-cy="scenario-export"]').should("contain", "lk agent simulate");
+        cy.contains(/Cloud graded|credits \/ text run/i).should("not.exist");
+        cy.intercept("GET", "**/scenarios/export").as("export");
+        cy.get('[data-cy="scenario-export"]').contains("button", /Export scenarios.yaml/i).click();
+        cy.wait("@export").its("response.body.yaml").should("match", /^id: SCNG_/);
+      });
+    });
+  });
+
+  it("cannot be edited or saved before the agent has loaded, so nothing is overwritten", () => {
+    cy.loginSession("owner").then((session) => {
+      cy.createPublishedVoiceAgent(session, `Slow ${Date.now()}`).then((agent) => {
+        // A slow response, to make the window between page and data visible.
+        cy.intercept("GET", `**/voice-agents/${agent.id}`, (req) => {
+          req.on("response", (res) => {
+            res.setDelay(2500);
+          });
+        }).as("loadAgent");
+        cy.visitApp(`/app/designer/voice-agents/${agent.id}`);
+
+        cy.get('[data-cy="voice-agent-loading"]').should("be.visible");
+        cy.get("#recording_required").should("not.exist");
+        cy.get('[data-cy="voice-agent-save-draft"]').should("be.disabled");
+
+        // The first control that can be touched keeps what the user did to it.
+        cy.get("#recording_required", { timeout: 20000 }).click();
+        cy.get('[data-cy="recording-state"]').should("contain", "Calls are recorded.");
+        cy.wait("@loadAgent");
+        cy.wait(3000); // longer than the delay, so any late response has landed
+        cy.get('[data-cy="recording-state"]').should("contain", "Calls are recorded.");
       });
     });
   });
 });
+

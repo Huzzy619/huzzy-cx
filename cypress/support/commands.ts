@@ -16,7 +16,8 @@ const DEFAULT_VOICE_CONFIG = {
   mode: "both",
   greeting: "Hello, thanks for calling Kora CX. How can I help?",
   language: "en-NG",
-  model: "test-model",
+  // A real model: the chat test calls it, and there is no canned fallback reply.
+  model: "gpt-4o-mini",
   temperature: 0.0,
   system_prompt:
     "You are a helpful contact-centre voice assistant for Kora CX.\n\n# Goal\n\nHelp callers resolve their requests efficiently and correctly. Escalate to a human when asked.",
@@ -65,14 +66,16 @@ function persistSessionCreds(key: string, email: string, password: string) {
   });
 }
 
-function readSessionCreds(key: string) {
-  return cy.window({ log: false }).then((win) => {
+// Yields "" when nothing is stored. Never yield undefined here: Cypress would pass the
+// previous subject (the window) through instead.
+function readSessionEmail(key: string) {
+  return cy.window({ log: false }).then<string>((win) => {
     const raw = win.localStorage.getItem(authCredsStorageKey(key));
-    if (!raw) return undefined;
+    if (!raw) return "";
     try {
-      return JSON.parse(raw) as { email: string; password: string };
+      return (JSON.parse(raw) as { email?: string }).email ?? "";
     } catch {
-      return undefined;
+      return "";
     }
   });
 }
@@ -241,7 +244,7 @@ Cypress.Commands.add(
             Authorization: `Bearer ${token}`,
             ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           },
-          body,
+          body: body as Cypress.RequestBody | undefined,
           failOnStatusCode: false,
         })
         .then((response) => {
@@ -381,9 +384,9 @@ Cypress.Commands.add(
 
               const resolveEmail = options.email
                 ? cy.wrap(options.email)
-                : readSessionCreds(key).then((stored) => stored?.email as string);
+                : readSessionEmail(key);
               return resolveEmail.then((email) => {
-                expect(email, "session email").to.be.a("string");
+                expect(email, "session email").to.be.a("string").and.not.be.empty;
                 return cy.apiLogin(email, password).then((session) => {
                   authSessionCache = session;
                   return persistSessionCreds(key, session.email, session.password).then(() =>

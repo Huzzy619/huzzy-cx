@@ -17,6 +17,8 @@ Screenshots were captured to a temp folder and are not committed; re-run the cap
 
 ## Fix status (2026-11-25)
 
+Sections from "0. Live walkthrough findings" onward are the original audit and describe the app **before** these fixes. Where the tables below disagree with each other, the later round wins.
+
 Verified in a real browser against the live local API (no page errors; `tsc` clean for `src/`).
 
 ### Fixed
@@ -26,13 +28,13 @@ Verified in a real browser against the live local API (no page errors; `tsc` cle
 | X1 / X2 no error pages, stock 404 | Added `app/error.tsx`, `app/app/error.tsx` (shell stays up, Try again + reference), `global-error.tsx`, branded `not-found.tsx`, `app/app/loading.tsx`. Uses this Next version's `retry` prop (not `reset`). |
 | L5 "Request failed." on register | `api.ts` now parses FastAPI array `detail` into a readable message. |
 | L1 invite blocked silently | Error now shows **inside** the dialog with an "Upgrade plan" prompt; inline email validation; required markers; button disabled while sending. |
-| L2 API keys / Webhooks | New `PlanGate` component: explains the Business-plan requirement with a "Compare plans" link; "Create key" disabled; raw red error removed. Defensive normalisation in `lib/developer.ts`. |
+| L2 API keys / Webhooks | New `PlanGate` component replaces the raw red error. Superseded in round 3: both features are now on every plan. Defensive normalisation in `lib/developer.ts`. |
 | L3 Desk dead end for owners | Presence stops polling after 403/404; clear inline explanation + "Invite an agent" link replaces the tiny red text; accessible name now includes current status (L10). |
 | L4 prototype setup wizard | `/app/setup` redirects to the real Overview checklist. |
 | L6 raw enums | New `humanize`/`formatDuration`/`formatMoney`/`timeAgo` helpers; `StatusBadge` is coloured and readable everywhere; Billing shows "Free plan". |
 | L8 invite validation, L14 strikethrough | Done (see L1). Completed checklist items are no longer struck through. |
 | L11 palette | Now "Search pages and settings…", shows the section instead of a URL, keeps every Settings page searchable. |
-| L13 / X14 sidebar + settings double nav | Settings is one sidebar entry (the tab bar inside is the single place for sub-pages); sidebar fits the screen. Mobile pages checked: no horizontal overflow on Activity/Approvals/Reports. |
+| L13 / X14 sidebar + settings double nav | One settings nav. The first attempt kept the in-page tab bar; round 3 reversed it, so the sidebar Settings group is the only nav. Mobile pages checked: no horizontal overflow on Activity/Approvals/Reports. |
 | X3 naming drift | Breadcrumbs and nav now agree: Escalation / Oversight / Build & manage / Platform; "QA Studio" -> "Quality reviews"; desk heading "Escalation desk"; distinct icon for Agents. |
 | P1 fake customer detail | Rebuilt on real data: name, reference, interaction count, last contact, average duration, conversation history. |
 | P2–P4 customers / activity / history / interaction detail | One shared `InteractionsTable` (newest first, customer, channel, status, duration, outcome); customers list shows interaction count + last contact; interaction detail leads with the customer, plain-language labels, helpful empty states, "Turn this into a test". |
@@ -54,7 +56,7 @@ Verified in a real browser against the live local API (no page errors; `tsc` cle
 
 | Topic | What changed |
 |---|---|
-| **Free plan has API keys + webhooks** | `plan_catalog.py`: `developer_api` and `webhooks` are now on every plan (Free, Starter, Business, Enterprise); feature lists and backend tests updated. Business/Enterprise still differ by seats and `all_channels`. The UI plan-gate copy is now generic (it would only appear if a plan ever excluded them). *Note:* `pytest` can't run in this checkout (a `factory-boy` / `testkit` mismatch that predates this work), so the backend change was verified against the live API, not the unit tests. |
+| **Free plan has API keys + webhooks** | `plan_catalog.py`: `developer_api` and `webhooks` are now on every plan (Free, Starter, Business, Enterprise); feature lists and backend tests updated. Business/Enterprise still differ by seats and `all_channels`. The UI plan-gate copy is now generic (it would only appear if a plan ever excluded them). `pytest` couldn't run at the time; it was fixed in round 4. |
 | **One desk, built to the spec (S16 / spatial-architecture §8)** | `/app/workspace/omnichannel` is now the single Escalation canvas: a **non-blocking offer list** (Shift+A/Shift+D; Escape never declines; poll failures show an error, not "No offers"), **Zone 1** identity + verification + handoff reason, **Zone 2** timeline (system events + the AI's decision trace), **Zone 3** pinned **comms dock** on real LiveKit state and telemetry (Connecting/Live/Reconnecting/Ended, mute, transfer, end, audio quality, mic-blocked handling), **Zone 4** tools + **wrap-up that survives disconnect**, calls the live wrap-up API, and only then sets presence to Available. Transfer uses the real transfer API. A reload mid-call restores the conversation. |
 | **Loose ends removed** | Deleted the scripted preview stack that mounted beside live data: `incoming-offer`, `softphone-dock`, `wrap-up-drawer`, `transfer-dialog` (old), `desk-room`, the old `intervention-banner`, stores `interaction`/`softphone`/`presence`/`persona`, `workspace-data`, `section-configs`, `generic-section`, `record-detail`, `record-controls`, `property-row`, `designer-data`, `supervisor-data` (all unused or preview-only). Legacy `/app/<section>` redirects were kept. |
 | **Intervention** | Only **Monitor (listen-only)** has backend support (`/workspace/interactions/{id}/listen`). It's now a real in-flow strip under the header (neutral blue, not coral/violet) started from **Listen live** on an in-progress interaction (supervisors only, as the API requires). **Whisper / Barge / Takeover were removed from the UI**: no endpoints exist to enforce who hears whom. |
@@ -88,7 +90,7 @@ New / rewritten: `workspace/omnichannel`, `designer/workflows`, `designer/workfl
 
 **Test database (resolved):** the testcontainers DB is fresh each run, and it failed because `integrations/migrations/0003_s04_seed_demo_source.py` queried the live `Organisation` model through the soft-delete manager (`archived_at IS NULL`) before `organisations.0004` creates that column. It only worked on incrementally-migrated databases. It now uses `super_objects`. `pytest apps` runs: **594 passed, 18 failed**; the failures are environmental or older (real Paystack 401 and MailerSend 429 because test settings don't blank those credentials, a non-UUID event id in `test_s07`, the free plan lacking `all_channels` in `test_s08_messaging`) and `test_voice_worker_refactor.py` needs `livekit.agents`, which isn't installed in this venv.
 
-**Temporal bridge (resolved, with tests):** the dead tenant check could let any authenticated member of one organisation send `approval.granted`/`approval.rejected` to **another organisation's** approval workflow, if they knew the request id. Fixed (see above). Added `test_temporal_bridge_tenancy.py` (fails on the old code, passes on the fix) and `test_async_orm_awaited.py`, a repo-wide guard that fails CI on any un-awaited async ORM call. **Approval signals over HTTP (resolved):** the bridge route only checks authentication, so a member could post `approval.granted`/`approval.rejected` for their own organisation's workflow and skip the role, separation-of-duties and quorum rules. The HTTP route now refuses every `approval.*` signal with 403 and points to `/actions/{id}/approve|reject`. The legitimate path is unaffected (it signals the workflow in-process) and non-approval signals such as `message.received` still work. No frontend or worker called the route with approval signals; `research/sprints/S07-postcall-temporal.md` still describes it as carrying approvals.
+**Temporal bridge (resolved, with tests):** the dead tenant check could let any authenticated member of one organisation send `approval.granted`/`approval.rejected` to **another organisation's** approval workflow, if they knew the request id. Fixed (see above). Added `test_temporal_bridge_tenancy.py` (fails on the old code, passes on the fix) and `test_async_orm_awaited.py`, a repo-wide guard that fails CI on any un-awaited async ORM call. **Approval signals over HTTP (resolved):** the bridge route only checks authentication, so a member could post `approval.granted`/`approval.rejected` for their own organisation's workflow and skip the role, separation-of-duties and quorum rules. The HTTP route now refuses every `approval.*` signal with 403 and points to `/actions/{id}/approve|reject`. The legitimate path is unaffected (it signals the workflow in-process) and non-approval signals such as `message.received` still work. No frontend or worker called the route with approval signals; Research docs, the API changelog and the READMEs were updated to match on 2026-11-26.
 
 **Still open:** QA grading is a stub and `TEMPORAL_POSTCALL=off` here.
 
@@ -104,7 +106,10 @@ All specs I wrote or changed pass: desk (5), workflows (1), workflow editor (9),
 - **Approvals/QA only populate through real calls.** No sample-data button was built; QA grading in the backend is still a placeholder (`rubric_key="stub"`).
 - ~~Two competing desk UIs~~ — resolved in round 3 (see above).
 - **Seeded mock bank (L9)** on new workspaces and the localhost SIP URI hint are environment/seed issues.
-- **Interaction list has no customer filter** server-side, so customer pages filter the latest 100 interactions client-side.
+- ~~Interaction list has no customer filter~~ — resolved in round 4.
+- **Overview traffic metrics are hard-coded** (`0` and dashes in `app/app/page.tsx`), so they stay empty even after traffic arrives.
+- **Desk transfer has no handover note**; it only moves the interaction to another queue.
+- **Unrecognised roles fall back to the Agent persona** (`lib/roles.ts`) instead of failing closed.
 - **Workflow editor, still open:** multi-select and marquee copy, a minimap toggle, edge-label editing directly on the line, "create new draft from published" as an explicit action (today edits always save to the draft), and a diff before publishing.
 - **Cypress:** specs not listed above (auth, marketing, RBAC, billing, security, etc.) were not changed and were not re-run in this pass.
 

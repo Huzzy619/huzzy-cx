@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Check, Circle } from "lucide-react";
 
@@ -43,38 +43,11 @@ type StartSession = {
   voice_agent_version_id: string;
   provider_call_id: string;
 };
-type Credits = {
-  balance: number;
-  message: string;
-  cloud_simulations: {
-    enabled: boolean;
-    org_flag: boolean;
-    platform_enabled: boolean;
-    credits_per_text_run: number;
-    credits_per_audio_run: number;
-  };
-};
 type Checklist = {
   ready: boolean;
   required: { key: string; ok: boolean; label: string }[];
   warnings: { key: string; ok: boolean; label: string }[];
 };
-type ScenarioGroup = {
-  id: string;
-  name: string;
-  scenarios: { id?: string; instructions?: string; agent_expectations?: string }[];
-  is_builtin: boolean;
-};
-type CloudRun = {
-  id: string;
-  status: string;
-  mode: string;
-  credits_held: number;
-  credits_settled: boolean;
-  summary: Record<string, unknown>;
-  error: string;
-};
-
 export default function VoiceAgentDetailPage() {
   const params = useParams<{ id: string }>();
   const [tab, setTab] = useState<"configure" | "simulation">("configure");
@@ -90,18 +63,14 @@ export default function VoiceAgentDetailPage() {
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [session, setSession] = useState<StartSession | null>(null);
   const [debug, setDebug] = useState<string[]>([]);
-  const [credits, setCredits] = useState<Credits | null>(null);
   const [checklist, setChecklist] = useState<Checklist | null>(null);
   const [checklistLoading, setChecklistLoading] = useState(true);
   const [checklistError, setChecklistError] = useState("");
   const [checklistRetry, setChecklistRetry] = useState(0);
   const [chatThread, setChatThread] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState("");
-  const [chatStub, setChatStub] = useState(false);
   const [chatPending, setChatPending] = useState("");
   const [chatMessages, setChatMessages] = useState<{ role: string; content: string }[]>([]);
-  const [scenarios, setScenarios] = useState<ScenarioGroup[]>([]);
-  const [cloudRun, setCloudRun] = useState<CloudRun | null>(null);
   const [refineInstruction, setRefineInstruction] = useState("");
 
   const apiConfig = useMemo(() => configToApi(form), [form]);
@@ -109,15 +78,12 @@ export default function VoiceAgentDetailPage() {
   const showVoice = agentMode === "voice" || agentMode === "both";
   const showChat = agentMode === "text" || agentMode === "both";
 
-  const loadCredits = useCallback(() => {
-    tenantApi<Credits>("/billing/credits")
-      .then(setCredits)
-      .catch(() => setCredits(null));
-  }, []);
-
   useEffect(() => {
+    // A superseded load must not overwrite edits made after a newer one.
+    let cancelled = false;
     tenantApi<Agent>(`/voice-agents/${params.id}`)
       .then((row) => {
+        if (cancelled) return;
         setAgent(row);
         const loadedForm = configFromApi(row.latest_config);
         setForm(loadedForm);
@@ -126,9 +92,13 @@ export default function VoiceAgentDetailPage() {
         );
         setDraftVersionId(row.latest_version_id ?? null);
       })
-      .catch(() => setError("Could not load this voice agent."));
-    loadCredits();
-  }, [params.id, loadCredits]);
+      .catch(() => {
+        if (!cancelled) setError("Could not load this voice agent.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [params.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -208,7 +178,7 @@ export default function VoiceAgentDetailPage() {
       anchor.download = "scenarios.yaml";
       anchor.click();
       URL.revokeObjectURL(url);
-      setToast("Downloaded scenarios.yaml (Cloud CI path).");
+      setToast("Downloaded scenarios.yaml. Run it with lk agent simulate.");
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Export failed.");
     } finally {
@@ -294,7 +264,6 @@ export default function VoiceAgentDetailPage() {
       setSession(result);
       pushDebug(`Joined room ${result.room_name} (0 credits)`);
       setToast("Test call started. Allow the microphone when prompted.");
-      loadCredits();
     } catch (caught) {
       const message =
         caught instanceof ApiError ? caught.message : "Could not start the test call.";
@@ -339,7 +308,6 @@ export default function VoiceAgentDetailPage() {
       const result = await tenantApi<{
         thread_id: string;
         reply: string;
-        reply_source?: "model" | "stub";
         messages: { role: string; content: string }[];
       }>(`/voice-agents/${params.id}/test-chat`, {
         method: "POST",
@@ -351,8 +319,7 @@ export default function VoiceAgentDetailPage() {
       });
       setChatThread(result.thread_id);
       setChatMessages(result.messages);
-      setChatStub(result.reply_source === "stub");
-      pushDebug(`Chat turn answered by ${result.reply_source === "stub" ? "a canned stub (model unavailable)" : "the model"}`);
+      pushDebug("Chat turn answered by the model");
     } catch (caught) {
       setChatInput(sent);
       setError(caught instanceof ApiError ? caught.message : "Chat test failed.");
@@ -362,56 +329,6 @@ export default function VoiceAgentDetailPage() {
     }
   }
 
-  async function loadScenarios() {
-    try {
-      const rows = await tenantApi<ScenarioGroup[]>(`/voice-agents/${params.id}/scenarios`);
-      setScenarios(rows);
-    } catch {
-      setScenarios([]);
-    }
-  }
-
-  async function runCloud() {
-    setBusy(true);
-    setError("");
-    try {
-      await loadScenarios();
-      let versionId = draftVersionId;
-      if (!versionId) {
-        versionId = await saveDraft();
-        if (!versionId) return;
-      }
-      const group =
-        scenarios[0] ?? (await tenantApi<ScenarioGroup[]>(`/voice-agents/${params.id}/scenarios`))[0];
-      const run = await tenantApi<CloudRun>(`/voice-agents/${params.id}/simulations/runs`, {
-        method: "POST",
-        body: JSON.stringify({
-          version_id: versionId,
-          scenario_group_id: group?.id,
-          mode: "text",
-          samples: 1,
-          idempotency_key: `ui-${params.id}-${Date.now()}`,
-        }),
-      });
-      setCloudRun(run);
-      loadCredits();
-      setToast(`Cloud run ${run.status} · ${run.credits_held} credits`);
-    } catch (caught) {
-      setError(
-        caught instanceof ApiError
-          ? caught.message
-          : "Could not start Cloud graded simulation.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const cloud = credits?.cloud_simulations;
-  const cloudCost = cloud?.credits_per_text_run ?? 25;
-  const cloudReady = Boolean(cloud?.enabled);
-  const canAfford = (credits?.balance ?? 0) >= cloudCost;
-
   const pendingRequired = checklist?.required.filter((item) => !item.ok) ?? [];
 
   return (
@@ -419,7 +336,7 @@ export default function VoiceAgentDetailPage() {
       <PageHeader
         title={agent?.name ?? "Voice agent"}
         eyebrow="Build & manage"
-        description="Configure the agent, then use Simulation: included Kora tests or credit-gated Cloud graded runs."
+        description="Configure the agent, then try it with browser and chat tests in Simulation."
         actions={
           agent ? (
             <div className="flex flex-col items-end gap-1">
@@ -492,15 +409,23 @@ export default function VoiceAgentDetailPage() {
         </TabsList>
 
         <TabsContent value="configure" className="space-y-4 pt-4">
-          <VoiceAgentConfigForm
-            value={form}
-            onChange={setForm}
-            contactCentreId={agent?.contact_centre_id}
-            refineInstruction={refineInstruction}
-            onRefineInstructionChange={setRefineInstruction}
-            onImprovePrompt={() => void improvePrompt()}
-            busy={busy}
-          />
+          {/* No form until the saved settings are here: it would show defaults that
+              the load then overwrites, and saving them would replace the agent's own. */}
+          {agent ? (
+            <VoiceAgentConfigForm
+              value={form}
+              onChange={setForm}
+              contactCentreId={agent.contact_centre_id}
+              refineInstruction={refineInstruction}
+              onRefineInstructionChange={setRefineInstruction}
+              onImprovePrompt={() => void improvePrompt()}
+              busy={busy}
+            />
+          ) : error ? null : (
+            <p role="status" data-cy="voice-agent-loading" className="text-muted-foreground text-sm">
+              Loading this agent…
+            </p>
+          )}
           {checklistLoading ? (
             <p className="text-muted-foreground text-sm">Checking publish requirements…</p>
           ) : null}
@@ -512,7 +437,7 @@ export default function VoiceAgentDetailPage() {
           <div className="flex flex-wrap gap-2">
             <Button
               data-cy="voice-agent-save-draft"
-              disabled={busy || savingDraft}
+              disabled={!agent || busy || savingDraft}
               variant="outline"
               onClick={() => void saveDraft()}
             >
@@ -522,7 +447,7 @@ export default function VoiceAgentDetailPage() {
               data-cy="voice-agent-publish"
               variant="brand"
               disabled={
-                busy || savingDraft || checklistLoading || !checklist || !checklist.ready
+                !agent || busy || savingDraft || checklistLoading || !checklist || !checklist.ready
               }
               onClick={() => setConfirmPublish(true)}
             >
@@ -572,7 +497,7 @@ export default function VoiceAgentDetailPage() {
               {simMode === "voice" && showVoice ? (
                 <div className="space-y-3">
                   {!session ? (
-                    <Button disabled={busy} onClick={() => void startTestCall()}>
+                    <Button disabled={!agent || busy} onClick={() => void startTestCall()}>
                       Start test call
                     </Button>
                   ) : (
@@ -593,12 +518,6 @@ export default function VoiceAgentDetailPage() {
                 </div>
               ) : showChat ? (
                 <div className="space-y-3">
-                  {chatStub ? (
-                    <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-                      The AI model didn’t answer (it may not be configured or can’t be reached), so these replies are canned placeholders and don’t reflect your prompt.
-                      Ask an admin to check the model settings before relying on test results.
-                    </p>
-                  ) : null}
                   <div className="bg-muted/30 max-h-72 min-h-32 space-y-2 overflow-y-auto rounded-lg border p-3 text-sm" aria-live="polite">
                     {chatMessages.length === 0 && !chatPending ? (
                       <p className="text-muted-foreground">
@@ -625,12 +544,12 @@ export default function VoiceAgentDetailPage() {
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !event.shiftKey) {
                         event.preventDefault();
-                        if (!busy) void sendChat();
+                        if (agent && !busy) void sendChat();
                       }
                     }}
                     placeholder="Type a customer message… (Enter to send, Shift+Enter for a new line)"
                   />
-                  <Button disabled={busy} onClick={() => void sendChat()}>
+                  <Button disabled={!agent || busy} onClick={() => void sendChat()}>
                     Send
                   </Button>
                 </div>
@@ -641,57 +560,18 @@ export default function VoiceAgentDetailPage() {
               )}
             </div>
 
-            <div className="space-y-3 rounded-lg border p-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-medium">Cloud graded sims</h2>
-                <Badge variant="outline">{cloudCost} credits / text run</Badge>
-              </div>
+            <div className="space-y-3 rounded-lg border p-4" data-cy="scenario-export">
+              <h2 className="font-medium">Graded simulations</h2>
               <p className="text-muted-foreground text-sm">
-                LiveKit Cloud runs LLM simulated callers and a judge for pass/fail across scenarios.
-                Extra credits apply. Or keep using included Kora tests.
+                Download this agent&apos;s scenarios and run them from your machine or CI with LiveKit&apos;s
+                simulator, which grades each conversation. It needs a LiveKit Cloud project.
               </p>
-              <p className="text-sm">
-                Balance:{" "}
-                <span className="font-medium tabular-nums">{credits?.balance ?? "—"}</span>
-              </p>
-              {!cloud?.platform_enabled ? (
-                <p className="text-amber-800 text-sm">
-                  Cloud graded sims are not enabled on this platform yet. Use Kora tests for now.
-                </p>
-              ) : !cloud?.org_flag ? (
-                <p className="text-amber-800 text-sm">
-                  Enable Cloud simulations for this workspace (organisation metadata) to unlock
-                  graded runs.
-                </p>
-              ) : !canAfford ? (
-                <p className="text-amber-800 text-sm">
-                  Not enough credits. Top up under Billing, or use included Kora tests.
-                </p>
-              ) : null}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  disabled={busy || !cloudReady || !canAfford}
-                  onClick={() => void runCloud()}
-                >
-                  Run Cloud scenarios
-                </Button>
-                <Button disabled={busy} variant="outline" onClick={() => void exportScenarios()}>
-                  Export scenarios.yaml
-                </Button>
-              </div>
-              {cloudRun ? (
-                <div className="rounded border p-3 text-sm">
-                  <p>
-                    Status: <Badge variant="outline">{cloudRun.status}</Badge> · held{" "}
-                    {cloudRun.credits_held}
-                    {cloudRun.credits_settled ? " (settled)" : ""}
-                  </p>
-                  {cloudRun.error ? <p className="text-red-600">{cloudRun.error}</p> : null}
-                  <pre className="mt-2 max-h-40 overflow-auto text-xs">
-                    {JSON.stringify(cloudRun.summary?.summary ?? cloudRun.summary, null, 2)}
-                  </pre>
-                </div>
-              ) : null}
+              <code className="bg-muted block rounded px-3 py-2 text-xs">
+                lk agent simulate text --scenarios scenarios.yaml --agent-name kora-voice-agent
+              </code>
+              <Button disabled={busy} variant="outline" onClick={() => void exportScenarios()}>
+                Export scenarios.yaml
+              </Button>
             </div>
           </div>
 
