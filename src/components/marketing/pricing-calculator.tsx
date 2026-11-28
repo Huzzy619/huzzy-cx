@@ -15,11 +15,15 @@ export type RateCard = {
 export function PricingCalculator({ plans }: { plans: BillingPlan[] }) {
   const [card, setCard] = useState<RateCard | null>(null);
   const [error, setError] = useState(false);
-  const [conversations, setConversations] = useState(1000);
+  // Inputs keep the typed text; numbers are parsed from it, so clearing a field works.
+  const [conversationsText, setConversations] = useState("1000");
   const [channel, setChannel] = useState("voice_minute");
-  const [minutes, setMinutes] = useState(3);
+  const [minutesText, setMinutes] = useState("3");
   const [planCode, setPlanCode] = useState("");
-  const [seats, setSeats] = useState(1);
+  const [seatsText, setSeats] = useState("1");
+  const conversations = Math.max(0, Number(conversationsText) || 0);
+  const minutes = Math.max(0, Number(minutesText) || 0);
+  const seats = Math.max(1, Math.floor(Number(seatsText) || 1));
 
   useEffect(() => {
     api<RateCard>("/api/v1/rate-card")
@@ -80,8 +84,8 @@ export function PricingCalculator({ plans }: { plans: BillingPlan[] }) {
             data-cy="calc-conversations"
             type="number"
             min={0}
-            value={conversations}
-            onChange={(event) => setConversations(Math.max(0, Number(event.target.value) || 0))}
+            value={conversationsText}
+            onChange={(event) => setConversations(event.target.value)}
             className="border-input h-10 w-full rounded-lg border bg-transparent px-3"
           />
         </label>
@@ -103,8 +107,8 @@ export function PricingCalculator({ plans }: { plans: BillingPlan[] }) {
               type="number"
               min={0}
               step={0.5}
-              value={minutes}
-              onChange={(event) => setMinutes(Math.max(0, Number(event.target.value) || 0))}
+              value={minutesText}
+              onChange={(event) => setMinutes(event.target.value)}
               className="border-input h-10 w-full rounded-lg border bg-transparent px-3"
             />
           </label>
@@ -127,8 +131,8 @@ export function PricingCalculator({ plans }: { plans: BillingPlan[] }) {
               type="number"
               min={1}
               max={plan?.max_seats ?? undefined}
-              value={seats}
-              onChange={(event) => setSeats(Math.max(1, Number(event.target.value) || 1))}
+              value={seatsText}
+              onChange={(event) => setSeats(event.target.value)}
               className="border-input h-10 w-full rounded-lg border bg-transparent px-3"
             />
           </label>

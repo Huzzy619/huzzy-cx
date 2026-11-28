@@ -42,8 +42,8 @@ export default function PricingPage() {
             className="bg-brand/20 pointer-events-none absolute -top-24 left-1/2 size-[520px] -translate-x-1/2 rounded-full blur-3xl"
           />
           <div className="relative mx-auto max-w-[1440px] px-[5%] py-20 text-center lg:px-[7%] lg:py-28">
-            <p className="text-[11px] font-semibold tracking-[0.16em] text-white/50">
-              <span className="text-brand mr-2">06</span> PRICING
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-white/75">
+              <span className="mr-2 text-white">06</span> PRICING
             </p>
             <h1 className="font-display mx-auto mt-5 max-w-3xl text-[clamp(2.1rem,4.5vw,3.5rem)] font-bold tracking-[-0.03em] leading-[1.05]">
               Plans that scale with{" "}
@@ -76,7 +76,7 @@ export default function PricingPage() {
                 )}
               >
                 Annual{" "}
-                <em className="text-brand not-italic ml-1 text-xs font-bold">
+                <em className="not-italic ml-1 text-xs font-bold">
                   save ~15%
                 </em>
               </button>
@@ -221,8 +221,8 @@ export default function PricingPage() {
             className="bg-brand/20 pointer-events-none absolute top-1/2 left-1/2 size-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl"
           />
           <div className="relative mx-auto max-w-[1440px] px-[5%] py-20 text-center lg:px-[7%] lg:py-24">
-            <p className="text-[11px] font-semibold tracking-[0.16em] text-white/50">
-              <span className="text-brand mr-2">08</span> GET STARTED
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-white/75">
+              <span className="mr-2 text-white">08</span> GET STARTED
             </p>
             <h2 className="font-display mx-auto mt-5 max-w-xl text-[clamp(1.75rem,3.5vw,2.75rem)] font-bold tracking-[-0.03em] leading-tight">
               Ready to see it{" "}
