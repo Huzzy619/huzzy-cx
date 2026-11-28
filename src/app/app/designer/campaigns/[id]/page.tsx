@@ -5,6 +5,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from "next/navigat
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { ActionDialog, Toast } from "@/components/action-dialog";
+import { AudienceContacts } from "@/components/campaign/audience-contacts";
 import { AudienceImport } from "@/components/campaign/audience-import";
 import { ContactDrawer, ContactsTable, DispositionList, FunnelChart, type Funnel } from "@/components/campaign/results";
 import { FormSection } from "@/components/console/form-section";
@@ -66,6 +67,8 @@ type Estimate = {
 };
 type Contact = {
   id: string;
+  audience_id: string | null;
+  attributes?: Record<string, string> | null;
   phone_number: string;
   consent_ref: string;
   consent_at: string | null;
@@ -515,14 +518,32 @@ function CampaignDetail() {
           </TabsContent>
 
           <TabsContent value="audience" className="space-y-6 pt-4">
-            <FormSection id="sec-audience" title="Import contacts" description="Upload a CSV, map its columns and check it. Only valid rows are imported; rejected rows can be downloaded with their reasons.">
+            <FormSection id="sec-audience" title="Import contacts" description="Upload a CSV and check it. Only valid rows are imported; rejected rows can be downloaded with their reasons.">
               {canImport ? (
                 <AudienceImport campaignId={campaign.id} defaultTimeZone="Africa/Lagos" onImported={(message) => void reloadAfter(message)} />
               ) : (
                 <p className="text-muted-foreground text-sm">Audience imports are locked while this campaign is {humanize(status).toLowerCase()}.</p>
               )}
             </FormSection>
-            <FormSection id="sec-audiences" title="Staged audiences" description={`${contacts.length} contact(s) in this campaign.`}>
+            <FormSection id="sec-audience-contacts" title="Contacts" description="Everyone this campaign will call. Add one person without a CSV.">
+              <AudienceContacts
+                campaignId={campaign.id}
+                contacts={contacts}
+                audienceNames={Object.fromEntries(audiences.map((audience) => [audience.id, audience.name]))}
+                editable={canImport}
+                lockedReason={`Contacts can’t be changed while this campaign is ${humanize(status).toLowerCase()}.`}
+                defaultTimeZone="Africa/Lagos"
+                onAdded={(contact) => {
+                  setContacts((current) => [...current.filter((row) => row.id !== contact.id), contact as Contact]);
+                  void reloadAfter(`Added ${contact.phone_number} to this campaign.`);
+                }}
+                onRemoved={(contact) => {
+                  setContacts((current) => current.filter((row) => row.id !== contact.id));
+                  void reloadAfter(`Removed ${contact.phone_number} from this campaign.`);
+                }}
+              />
+            </FormSection>
+            <FormSection id="sec-audiences" title="Staged audiences" description="Each CSV import is one audience; contacts added by hand share one.">
               {audiences.length ? (
                 <Table>
                   <TableHeader>
