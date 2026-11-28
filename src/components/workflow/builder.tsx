@@ -223,7 +223,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
         if (cancelled) return;
         setDefinition(row);
         const draft = hydrate(row.draft);
-        setNodes(draft.nodes.map((node, index) => ({ ...node, selected: index === 0 })));
+        setNodes(draft.nodes);
         setEdges(draft.edges);
         setSavedSig(JSON.stringify(documentOf(draft.nodes, draft.edges)));
         setSaveState("saved");

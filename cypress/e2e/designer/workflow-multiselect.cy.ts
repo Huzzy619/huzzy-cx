@@ -26,19 +26,17 @@ describe("Workflow multi-select", () => {
       cy.visitApp(`/app/designer/workflows/${workflow.id}`);
       cy.get('[data-cy="save-state"]').should("contain", "All changes saved");
       cy.get(".react-flow__node").should("have.length", 3);
-      // Give the canvas the full width, then bring every step into view.
-      cy.get('[data-cy="toggle-library"]').click();
-      cy.get('[data-cy="toggle-settings"]').click();
       cy.get('[data-cy="workflow-canvas"]').scrollIntoView();
-      cy.get("body").type("{meta}0");
 
       // Hold Shift and drag a box around every step.
       cy.get("body").type("{shift}", { release: false });
       // Box around all three steps, from just outside the first to just past the last.
       cy.get(".react-flow__node").then(($nodes) => {
+        const pane = Cypress.$(".react-flow__pane")[0].getBoundingClientRect();
         const rects = [...$nodes].map((el) => el.getBoundingClientRect());
-        const left = Math.min(...rects.map((r) => r.left)) - 20;
-        const top = Math.min(...rects.map((r) => r.top)) - 20;
+        // Start inside the pane (a start outside it is ignored), partial overlap is enough.
+        const left = Math.max(Math.min(...rects.map((r) => r.left)) - 20, pane.left + 2) + 4;
+        const top = Math.max(Math.min(...rects.map((r) => r.top)) - 20, pane.top + 2);
         const right = Math.max(...rects.map((r) => r.right)) + 10;
         const bottom = Math.max(...rects.map((r) => r.bottom)) + 10;
         const opts = { button: 0, pointerId: 1, isPrimary: true, pointerType: "mouse", shiftKey: true, force: true };
@@ -50,7 +48,6 @@ describe("Workflow multi-select", () => {
       });
       cy.get("body").type("{shift}");
       cy.get(".react-flow__node.selected").should("have.length", 3);
-      cy.get('[data-cy="toggle-settings"]').click();
       cy.get('[data-cy="multi-selection"]').should("contain", "3 steps selected");
 
       cy.get("body").type("{meta}c").type("{meta}v");
