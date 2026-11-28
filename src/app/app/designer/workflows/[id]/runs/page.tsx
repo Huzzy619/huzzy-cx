@@ -13,6 +13,14 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
 import type { WorkflowDefinitionRecord, WorkflowRunRecord } from "@/lib/workflow-types";
 
+const FINISHED = new Set(["succeeded", "failed", "rejected"]);
+
+function runDuration(run: WorkflowRunRecord): string {
+  if (!FINISHED.has(run.status) || !run.updated_at) return "";
+  const seconds = Math.max(1, Math.round((Date.parse(run.updated_at) - Date.parse(run.created_at)) / 1000));
+  return ` · took ${seconds}s`;
+}
+
 export default function WorkflowRunsPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
@@ -73,9 +81,7 @@ export default function WorkflowRunsPage() {
                   </p>
                   <p className="text-muted-foreground text-xs">
                     {run.outcome ? `Outcome ${humanize(run.outcome)}` : `Phase ${humanize(run.phase)}`}
-                    {["succeeded", "failed", "rejected"].includes(run.status) && run.updated_at
-                      ? ` · took ${Math.max(1, Math.round((Date.parse(run.updated_at) - Date.parse(run.created_at)) / 1000))}s`
-                      : ""}
+                    {runDuration(run)}
                   </p>
                 </div>
                 <Badge variant="outline">{humanize(run.status)}</Badge>
