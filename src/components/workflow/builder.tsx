@@ -173,13 +173,15 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
   useEffect(() => {
     let cancelled = false;
     async function loadResources() {
+      // Agents first and on their own: templates and the agent step need them, queues can follow.
       try {
-        const [agents, centres] = await Promise.all([
-          tenantPage<{ id: string; name: string; active_version_id?: string | null }>("/voice-agents"),
-          tenantPage<{ id: string; name: string }>("/contact-centres"),
-        ]);
-        if (cancelled) return;
-        setAgentOptions(agents.filter((agent) => agent.active_version_id).map((agent) => ({ value: String(agent.active_version_id), label: agent.name })));
+        const agents = await tenantPage<{ id: string; name: string; active_version_id?: string | null }>("/voice-agents");
+        if (!cancelled) setAgentOptions(agents.filter((agent) => agent.active_version_id).map((agent) => ({ value: String(agent.active_version_id), label: agent.name })));
+      } catch {
+        if (!cancelled) setAgentOptions([]);
+      }
+      try {
+        const centres = await tenantPage<{ id: string; name: string }>("/contact-centres");
         const nested = await Promise.all(
           centres.map(async (centre) => {
             const queues = await tenantPage<{ id: string; name: string }>(`/contact-centres/${centre.id}/queues`);
@@ -188,10 +190,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
         );
         if (!cancelled) setQueueOptions(nested.flat());
       } catch {
-        if (!cancelled) {
-          setAgentOptions([]);
-          setQueueOptions([]);
-        }
+        if (!cancelled) setQueueOptions([]);
       }
     }
     void loadResources();
