@@ -36,10 +36,13 @@ function djangoShell(script: string): string {
 /**
  * Runs a Django shell from an API checkout on the host (S33): code that the API container does not
  * have yet (new apps, new signals) must run from the checkout that has it. CYPRESS_API_DIR points at
- * a worktree; by default it is the sibling API checkout.
+ * a worktree; without it the seed runs in the API container like every other seed.
  */
 function hostDjangoShell(script: string): string {
-  const cwd = process.env.CYPRESS_API_DIR || API_COMPOSE_DIR;
+  // Without a worktree override the container already runs this code (and the host .env does not
+  // point at the shared database), so use the normal docker exec path.
+  if (!process.env.CYPRESS_API_DIR) return djangoShell(script);
+  const cwd = process.env.CYPRESS_API_DIR;
   const output = execFileSync("uv", ["run", "python", "manage.py", "shell", "-c", script], {
     cwd,
     encoding: "utf8",

@@ -49,7 +49,7 @@ describe("Agent templates", () => {
         cy.get('[data-cy="template-use-card_block"]').click();
         cy.location("pathname", { timeout: 30000 }).should("match", /voice-agents\/[0-9a-f-]{36}$/);
         cy.get('[data-cy="mock-tools-notice"]').should("contain", "Mock data");
-        cy.contains("button", "Configure").click();
+        // S30: no Configure tab any more; Publish sits in the studio header.
         cy.get('[data-cy="voice-agent-publish"]').should("be.disabled");
         cy.contains(/Replace or confirm mock-data tools/).should("be.visible");
         cy.get('[data-cy="mock-tools-confirm"]').click();

@@ -591,6 +591,19 @@ Cypress.Commands.add(
   "checkA11y",
   (options: { rules?: string[]; impacts?: string[]; context?: string; exclude?: string[] } = {}) => {
     const impacts = options.impacts ?? ["serious", "critical"];
+    // Let finite entrance animations (fade/reveal) settle first: mid-fade text is semi-transparent and
+    // axe would report a contrast failure that no user sees. Looping animations are left running.
+    cy.document({ log: false }).then((doc) =>
+      cy.wrap(
+        Promise.all(
+          doc
+            .getAnimations()
+            .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+            .map((a) => a.finished.catch(() => undefined)),
+        ),
+        { log: false, timeout: 10000 },
+      ),
+    );
     cy.readFile("node_modules/axe-core/axe.min.js", { log: false }).then((source: string) =>
       cy.window({ log: false }).then((win) => {
         const w = win as unknown as { axe?: { run: (ctx: unknown, opts: unknown) => Promise<{ violations: AxeViolation[] }> } };

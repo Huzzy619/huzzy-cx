@@ -8,7 +8,7 @@ describe("Reports", () => {
       cy.visitApp("/app/reports");
 
       // Scoped to the page: the sidebar also has a "Conversations" link.
-      const conversations = () => cy.get("main").contains("p", /^Conversations$/i).parent().find("p").last();
+      const conversations = () => cy.get('main [data-cy="stat"][data-label="Conversations"] [data-cy="stat-value"]');
       conversations().should("not.have.text", "…");
       conversations().invoke("text").then((before) => {
         cy.contains("label", /Include Simulation tests/i).find("input").check();

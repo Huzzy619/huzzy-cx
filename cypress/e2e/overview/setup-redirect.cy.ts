@@ -7,6 +7,8 @@ describe("Setup", () => {
       cy.loginSession("owner", { email: owner.email });
       cy.visitApp("/app/setup");
       cy.location("pathname", { timeout: 20000 }).should("eq", "/app");
+      // S33 (ACT-01): the one-screen welcome comes first for a fresh owner.
+      cy.get('[data-cy="welcome-skip"]').click();
       cy.get('[data-cy="onboarding-checklist"]').should("be.visible");
       cy.contains("Get your first agent answering").should("be.visible");
       cy.contains("Choose who answers").should("be.visible");

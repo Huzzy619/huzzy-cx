@@ -245,12 +245,14 @@ function Breakdown({ title, rows, total, sample = false }: { title: string; rows
 
 function Stat({ label, value, hint, sample = false }: { label: string; value: string; hint?: string; sample?: boolean }) {
   return (
-    <div className="rounded-xl border p-4">
+    <div className="rounded-xl border p-4" data-cy="stat" data-label={label}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-muted-foreground text-xs tracking-wide uppercase">{label}</p>
         {sample ? <SampleBadge /> : null}
       </div>
-      <p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-2 text-2xl font-semibold tabular-nums" data-cy="stat-value">
+        {value}
+      </p>
       {hint ? <p className="text-muted-foreground mt-1 text-xs">{hint}</p> : null}
     </div>
   );

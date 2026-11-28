@@ -17,6 +17,7 @@ export function Brand({
         className,
       )}
       href="/"
+      data-cy="brand-home"
     >
       <span
         className="bg-brand text-on-brand grid size-8 place-items-center rounded-[11px]"

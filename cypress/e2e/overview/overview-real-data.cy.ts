@@ -5,6 +5,8 @@ describe("Overview · real data", () => {
     cy.apiRegister().then((owner) => {
       cy.loginSession("owner", { email: owner.email });
       cy.visitApp("/app");
+      // S33 (ACT-01): a fresh owner answers or skips the one-screen welcome before the checklist.
+      cy.get('[data-cy="welcome-skip"]').click();
       cy.get('[data-cy="onboarding-checklist"]').should("be.visible");
       cy.contains("Interactions today").should("not.exist");
       cy.get('[data-cy="overview-today-count"]').should("not.exist");

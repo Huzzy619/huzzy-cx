@@ -37,7 +37,7 @@ describe("Accessibility · every console route", () => {
         cy.get("aside").should("be.visible");
         // Let async content settle so axe sees the loaded page, not skeletons.
         cy.get('[data-slot="skeleton"]', { timeout: 20000 }).should("not.exist");
-        cy.checkA11y({ exclude: ['[aria-label="Kora CX home"]', "nextjs-portal"] });
+        cy.checkA11y({ exclude: ['[data-cy="brand-home"]', "nextjs-portal"] });
       });
     });
   });

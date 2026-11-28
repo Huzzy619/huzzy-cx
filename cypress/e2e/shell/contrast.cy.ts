@@ -18,7 +18,7 @@ describe("Shell · colour contrast", () => {
           cy.get("html").should(theme === "dark" ? "have.class" : "not.have.class", "dark");
           cy.get("aside").should("be.visible");
           // The wordmark is a logotype, which WCAG 1.4.3 exempts from contrast minimums.
-          cy.checkA11y({ rules: ["color-contrast"], exclude: ['[aria-label="Kora CX home"]'] });
+          cy.checkA11y({ rules: ["color-contrast"], exclude: ['[data-cy="brand-home"]'] });
         });
       });
     });
