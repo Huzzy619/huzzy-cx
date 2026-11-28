@@ -38,14 +38,14 @@ describe("Settings · Organisation · unsaved changes (INT-44)", () => {
       cy.window().then((win) => {
         cy.stub(win, "confirm").as("confirm").returns(false);
       });
-      cy.get("aside").contains("a", "Team").click();
+      cy.get('nav[aria-label="Settings sections"]').contains("a", "Team").click();
       cy.get("@confirm").should("have.been.calledOnce");
       cy.location("pathname").should("eq", "/app/settings/organisation");
       cy.get('[data-cy="org-name"]').invoke("val").should("match", / edited$/);
 
       // Accept: navigate away.
       cy.get("@confirm").invoke("returns", true);
-      cy.get("aside").contains("a", "Team").click();
+      cy.get('nav[aria-label="Settings sections"]').contains("a", "Team").click();
       cy.location("pathname").should("eq", "/app/settings/team");
     });
   });
