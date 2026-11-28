@@ -4,6 +4,7 @@ import { Globe, MessageCircle, Phone } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useEffect } from "react";
 
+import { SampleBadge } from "@/components/activation/sample";
 import { ListShell, StatusBadge } from "@/components/console/list-shell";
 import { Badge } from "@/components/ui/badge";
 import { formatDuration, formatDateTime, humanize, timeAgo } from "@/lib/format";
@@ -153,7 +154,13 @@ function InteractionsTableInner({
           key: "source",
           header: "Source",
           cell: (row) =>
-            row.is_simulation ? <Badge variant="secondary">Simulation</Badge> : <span className="text-muted-foreground text-sm">Live</span>,
+            row.is_sample ? (
+              <SampleBadge />
+            ) : row.is_simulation ? (
+              <Badge variant="secondary">Simulation</Badge>
+            ) : (
+              <span className="text-muted-foreground text-sm">Live</span>
+            ),
         },
       ]}
     />

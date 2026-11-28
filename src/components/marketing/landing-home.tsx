@@ -223,7 +223,7 @@ export function LandingHome() {
           />
           <div className="relative mx-auto max-w-[1440px] px-[5%] py-24 text-center lg:px-[7%] lg:py-32">
             <Reveal>
-              <p className="text-[11px] font-semibold tracking-[0.16em] text-white/50">
+              <p className="text-[11px] font-semibold tracking-[0.16em] text-white/75">
                 <span className="text-brand mr-2">04</span> START A CONVERSATION
               </p>
               <h2 className="font-display mx-auto mt-5 max-w-2xl text-[clamp(1.9rem,4vw,3rem)] leading-tight font-bold tracking-[-0.03em]">

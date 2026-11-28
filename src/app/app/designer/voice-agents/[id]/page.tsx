@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Circle } from "lucide-react";
 
 import { ActionDialog, Toast } from "@/components/action-dialog";
+import { MockToolsNotice } from "@/components/activation/mock-tools-notice";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -74,6 +75,15 @@ export default function VoiceAgentDetailPage() {
   const [chatMessages, setChatMessages] = useState<{ role: string; content: string }[]>([]);
   const [refineInstruction, setRefineInstruction] = useState("");
 
+  // ?try=1 (ACT-02): open straight on the Try it panel, in chat when the agent allows it.
+  const [tryIt, setTryIt] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("try")) {
+      setTryIt(true);
+      setTab("simulation");
+    }
+  }, []);
+
   const apiConfig = useMemo(() => configToApi(form), [form]);
   const agentMode = form.mode;
   const showVoice = agentMode === "voice" || agentMode === "both";
@@ -92,6 +102,7 @@ export default function VoiceAgentDetailPage() {
           row.latest_config ? JSON.stringify(configToApi(loadedForm)) : null,
         );
         setDraftVersionId(row.latest_version_id ?? null);
+        if (loadedForm.mode === "text" || loadedForm.mode === "both") setSimMode("chat");
       })
       .catch(() => {
         if (!cancelled) setError("Could not load this voice agent.");
@@ -400,6 +411,8 @@ export default function VoiceAgentDetailPage() {
 
       {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
 
+      <MockToolsNotice agentId={params.id} onChange={() => setChecklistRetry((current) => current + 1)} />
+
       <Tabs
         value={tab}
         onValueChange={(value) => setTab(value as "configure" | "simulation")}
@@ -467,8 +480,8 @@ export default function VoiceAgentDetailPage() {
                   : "space-y-3 rounded-lg border p-4"
               }
             >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-medium">Kora tests</h2>
+              <div className="flex items-center justify-between gap-2" data-cy="try-it-panel" data-open={tryIt ? "true" : "false"}>
+                <h2 className="font-medium">Try it</h2>
                 <Badge variant="secondary">Included</Badge>
               </div>
               <p className="text-muted-foreground text-sm">
@@ -521,9 +534,16 @@ export default function VoiceAgentDetailPage() {
                 <div className="space-y-3">
                   <div className="bg-muted/30 max-h-72 min-h-32 space-y-2 overflow-y-auto rounded-lg border p-3 text-sm" aria-live="polite">
                     {chatMessages.length === 0 && !chatPending ? (
-                      <p className="text-muted-foreground">
-                        Type as a customer would. The agent answers using your current draft, without saving or publishing.
-                      </p>
+                      <>
+                        {form.greeting ? (
+                          <div className="flex justify-start" data-cy="try-it-greeting">
+                            <p className="bg-card max-w-[85%] rounded-xl border px-3 py-2">{form.greeting}</p>
+                          </div>
+                        ) : null}
+                        <p className="text-muted-foreground">
+                          Type as a customer would. The agent answers using your current draft, without saving or publishing.
+                        </p>
+                      </>
                     ) : null}
                     {[...chatMessages, ...(chatPending ? [{ role: "user", content: chatPending }] : [])].map((row, index) => (
                       <div key={`${row.role}-${index}`} className={row.role === "user" ? "flex justify-end" : "flex justify-start"}>
@@ -540,6 +560,8 @@ export default function VoiceAgentDetailPage() {
                   </div>
                   <Textarea
                     rows={2}
+                    data-cy="try-it-input"
+                    autoFocus={tryIt}
                     disabled={!agent}
                     value={chatInput}
                     onChange={(event) => setChatInput(event.target.value)}

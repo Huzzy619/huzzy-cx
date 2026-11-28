@@ -7,7 +7,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata = { title: "Start a conversation" };
 
-export default function ContactPage() {
+export default async function ContactPage({ searchParams }: { searchParams: Promise<{ type?: string }> }) {
+  const { type } = await searchParams;
+  const source = type === "demo" ? "book_demo" : "contact";
   return (
     <>
       <SiteHeader />
@@ -43,9 +45,9 @@ export default function ContactPage() {
                 <Mail size={16} />
               </span>
               <div>
-                <p className="text-sm font-semibold">Prefer a note?</p>
+                <p className="text-sm font-semibold">What happens next</p>
                 <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-                  We&apos;d love to hear what&apos;s on your mind.
+                  We save your request, email our team, and send you a confirmation. We reply within one business day.
                 </p>
               </div>
             </div>
@@ -57,11 +59,11 @@ export default function ContactPage() {
                 <CardTitle className="font-display text-lg font-semibold tracking-[-0.02em]">
                   Your details
                 </CardTitle>
-                <span className="text-muted-foreground font-mono text-[11px]">01 / 02</span>
+                <span className="text-muted-foreground text-xs">{source === "book_demo" ? "Book a demo" : "Contact"}</span>
               </div>
             </CardHeader>
             <CardContent className="px-6 py-6 sm:px-8 sm:py-8">
-              <DemoForm />
+              <DemoForm source={source} />
             </CardContent>
           </Card>
         </section>

@@ -5,12 +5,12 @@ import {
   ArrowUpRight,
   Check,
   CreditCard,
-  MessageSquare,
   } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { SiteFooter } from "@/components/site-footer";
+import { PricingCalculator } from "@/components/marketing/pricing-calculator";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -42,8 +42,8 @@ export default function PricingPage() {
             className="bg-brand/20 pointer-events-none absolute -top-24 left-1/2 size-[520px] -translate-x-1/2 rounded-full blur-3xl"
           />
           <div className="relative mx-auto max-w-[1440px] px-[5%] py-20 text-center lg:px-[7%] lg:py-28">
-            <p className="text-[11px] font-semibold tracking-[0.16em] text-white/50">
-              <span className="text-brand mr-2">06</span> PRICING
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-white/75">
+              <span className="mr-2 text-white">06</span> PRICING
             </p>
             <h1 className="font-display mx-auto mt-5 max-w-3xl text-[clamp(2.1rem,4.5vw,3.5rem)] font-bold tracking-[-0.03em] leading-[1.05]">
               Plans that scale with{" "}
@@ -76,7 +76,7 @@ export default function PricingPage() {
                 )}
               >
                 Annual{" "}
-                <em className="text-brand not-italic ml-1 text-xs font-bold">
+                <em className="not-italic ml-1 text-xs font-bold">
                   save ~15%
                 </em>
               </button>
@@ -86,7 +86,7 @@ export default function PricingPage() {
 
         <section className="mx-auto max-w-[1440px] px-[5%] py-16 lg:px-[7%] lg:py-20">
           {catalogError ? (
-            <p role="alert" className="mb-6 text-center text-sm text-red-600">
+            <p role="alert" className="mb-6 text-center text-sm text-critical">
               {catalogError}
             </p>
           ) : null}
@@ -130,7 +130,7 @@ export default function PricingPage() {
                     : "Plan details load from the billing service."}
                 </p>
                 <div className="mt-6">
-                  <p className="font-display text-3xl font-bold tracking-[-0.03em]">
+                  <p className="font-display text-3xl font-bold tracking-[-0.03em]" data-cy={`plan-price-${tierName}`} data-amount-cents={tier?.workspace_monthly_amount_cents ?? ""}>
                     {tier
                       ? formatMoney(
                           tier.workspace_monthly_amount_cents,
@@ -194,35 +194,20 @@ export default function PricingPage() {
         <section className="border-t border-border bg-muted/40">
           <div className="mx-auto max-w-[1440px] px-[5%] py-16 lg:px-[7%] lg:py-20">
             <p className="text-muted-foreground text-[11px] font-semibold tracking-[0.16em]">
-              <span className="text-brand mr-2">07</span> USAGE WALLET
+              <span className="text-brand mr-2">07</span> USAGE CREDITS
             </p>
             <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
               <h2 className="font-display max-w-md text-[clamp(1.75rem,3vw,2.5rem)] font-bold tracking-[-0.03em] leading-tight">
-                Prepaid credits for{" "}
-                <em className="text-brand not-italic">usage.</em>
+                Credits, in{" "}
+                <em className="text-brand not-italic">plain units.</em>
               </h2>
               <p className="text-muted-foreground max-w-sm text-sm leading-relaxed">
-                WhatsApp Voice uses a separate prepaid credit balance. The Billing page shows the current credit rates and checkout quote before payment.
+                Your plan pays for the workspace and seats. Conversations are paid from a prepaid credit balance.
               </p>
             </div>
-
-            <div className="mt-12 grid max-w-md gap-4">
-              {[
-                { icon: MessageSquare, label: "WhatsApp Voice", unit: "charged in prepaid credits when enabled" },
-              ].map(({ icon: Icon, label, unit }) => (
-                <div
-                  key={label}
-                  className="border-border bg-card rounded-xl border p-5"
-                >
-                  <span className="bg-brand/10 text-brand mb-4 grid size-9 place-items-center rounded-lg">
-                    <Icon size={17} />
-                  </span>
-                  <p className="mt-1 text-sm font-semibold">{label}</p>
-                  <p className="text-muted-foreground mt-0.5 text-xs">{unit}</p>
-                </div>
-              ))}
+            <div className="mt-10">
+              <PricingCalculator plans={plans} />
             </div>
-
             <p className="text-muted-foreground mt-8 flex items-center gap-2 text-xs">
               <CreditCard size={14} className="text-brand shrink-0" />
               Usage credit rates are separate from workspace and active-seat charges.
@@ -236,8 +221,8 @@ export default function PricingPage() {
             className="bg-brand/20 pointer-events-none absolute top-1/2 left-1/2 size-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl"
           />
           <div className="relative mx-auto max-w-[1440px] px-[5%] py-20 text-center lg:px-[7%] lg:py-24">
-            <p className="text-[11px] font-semibold tracking-[0.16em] text-white/50">
-              <span className="text-brand mr-2">08</span> GET STARTED
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-white/75">
+              <span className="mr-2 text-white">08</span> GET STARTED
             </p>
             <h2 className="font-display mx-auto mt-5 max-w-xl text-[clamp(1.75rem,3.5vw,2.75rem)] font-bold tracking-[-0.03em] leading-tight">
               Ready to see it{" "}

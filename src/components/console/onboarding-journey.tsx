@@ -15,6 +15,12 @@ export type OnboardingStep = {
   icon: LucideIcon;
   /** Optional steps never block the operations view (FLEET-40). */
   optional?: boolean;
+  /** How long the step takes, e.g. "~2 min" (ACT-04). */
+  estimate?: string;
+  /** Runs instead of following `href` (e.g. create a template agent, then open it). */
+  action?: () => void;
+  /** Disables the action while it runs. */
+  busy?: boolean;
 };
 
 export function OnboardingJourney({
@@ -77,6 +83,8 @@ export function OnboardingJourney({
             return (
               <div
                 key={step.id}
+                data-cy={`onboarding-step-${step.id}`}
+                data-done={step.done ? "true" : "false"}
                 className={cn(
                   "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between",
                   isNext && "bg-brand/5",
@@ -108,14 +116,30 @@ export function OnboardingJourney({
                       ) : null}
                     </p>
                     <p className="text-muted-foreground text-sm">{step.description}</p>
+                    {step.estimate && !step.done ? (
+                      <p className="text-muted-foreground mt-1 text-xs" data-cy={`step-estimate-${step.id}`}>
+                        {step.estimate}
+                      </p>
+                    ) : null}
                     {step.note && !step.done ? (
                       <p className="mt-1 text-xs font-medium text-degraded">{step.note}</p>
                     ) : null}
                   </div>
                 </div>
-                {isNext ? (
+                {isNext && step.action ? (
+                  <Button
+                    variant="brand"
+                    size="sm"
+                    data-cy={`step-action-${step.id}`}
+                    disabled={step.busy}
+                    onClick={step.action}
+                    className="shrink-0 self-start sm:self-center"
+                  >
+                    {step.busy ? "Setting up…" : "Continue"} <ArrowRight size={14} />
+                  </Button>
+                ) : isNext ? (
                   <Button variant="brand" size="sm" asChild className="shrink-0 self-start sm:self-center">
-                    <Link href={step.href}>
+                    <Link href={step.href} data-cy={`step-action-${step.id}`}>
                       Continue <ArrowRight size={14} />
                     </Link>
                   </Button>

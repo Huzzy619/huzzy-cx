@@ -17,7 +17,6 @@ export function Brand({
         className,
       )}
       href="/"
-      aria-label="Kora CX home"
     >
       <span
         className="bg-brand text-on-brand grid size-8 place-items-center rounded-[11px]"
@@ -35,10 +34,12 @@ export function Brand({
       </span>
       <span className="font-display text-xl font-extrabold tracking-[-1.1px] leading-none">
         kora
+        <span className="sr-only"> </span>
         <span className="ml-0.5 text-sm font-semibold tracking-[-0.2px] text-[#819091]">
           cx
         </span>
       </span>
+      <span className="sr-only"> home</span>
     </Link>
   );
 }
