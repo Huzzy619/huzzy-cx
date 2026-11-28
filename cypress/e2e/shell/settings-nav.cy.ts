@@ -4,7 +4,8 @@
 
 describe("Settings navigation", () => {
   it("Settings is one sidebar entry that opens the hub; settings pages share one sub-nav", () => {
-    cy.loginSession("owner");
+    // A fresh workspace: the cached owner org gains a messaging channel from settings/messaging.cy.ts.
+    cy.apiRegister().then((owner) => cy.loginSession("owner", { email: owner.email }));
     cy.visitApp("/app");
     cy.get('aside [data-cy="nav-footer"]').contains("a", "Settings").click();
     cy.location("pathname").should("eq", "/app/settings");
