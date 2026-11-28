@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { buildTemplate, documentOf, WORKFLOW_TEMPLATES, type TemplateKey } from "@/components/workflow/templates";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
 import type { WorkflowDefinitionRecord } from "@/lib/workflow-types";
+import { cn } from "@/lib/utils";
 
 export default function WorkflowsPage() {
   const router = useRouter();
@@ -21,6 +23,22 @@ export default function WorkflowsPage() {
   const [creating, setCreating] = useState(false);
   const [nameOpen, setNameOpen] = useState(false);
   const [name, setName] = useState("");
+  const [template, setTemplate] = useState<TemplateKey>("blank");
+  const [agentVersion, setAgentVersion] = useState("");
+
+  // Templates fill the agent step with the designer's first published agent, if any.
+  useEffect(() => {
+    if (!nameOpen) return;
+    let cancelled = false;
+    tenantPage<{ active_version_id?: string | null }>("/voice-agents")
+      .then((agents) => {
+        if (!cancelled) setAgentVersion(String(agents.find((agent) => agent.active_version_id)?.active_version_id ?? ""));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [nameOpen]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,7 +62,15 @@ export default function WorkflowsPage() {
     try {
       const created = await tenantApi<WorkflowDefinitionRecord>("/workflows/definitions", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim() || "Untitled workflow", channel_scope: "any" }),
+        // DAG-26: nothing is created until this confirm; the template's steps arrive with the draft.
+        body: JSON.stringify({
+          name: name.trim() || "Untitled workflow",
+          channel_scope: "any",
+          draft: template === "blank" ? null : (() => {
+            const built = buildTemplate(template, agentVersion);
+            return documentOf(built.nodes, built.edges);
+          })(),
+        }),
       });
       router.push(`/app/designer/workflows/${created.id}`);
     } catch (caught) {
@@ -65,8 +91,14 @@ export default function WorkflowsPage() {
           </Button>
         }
       />
-      <Dialog open={nameOpen} onOpenChange={setNameOpen}>
-        <DialogContent>
+      <Dialog
+        open={nameOpen}
+        onOpenChange={(open) => {
+          setNameOpen(open);
+          if (!open) setTemplate("blank");
+        }}
+      >
+        <DialogContent className="sm:max-w-xl" data-cy="new-workflow-dialog">
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -75,15 +107,40 @@ export default function WorkflowsPage() {
             className="space-y-4"
           >
             <DialogHeader>
-              <DialogTitle>Name your workflow</DialogTitle>
+              <DialogTitle>New workflow</DialogTitle>
               <DialogDescription>
-                A workflow is the path a call or message follows: what starts it, what happens, how it ends. You can start from a template next.
+                A workflow is the path a call or message follows: what starts it, what happens, how it ends. Name it and pick a starting point. Nothing is saved until you create it.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-1.5">
               <Label htmlFor="workflow-name">Name</Label>
               <Input id="workflow-name" autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="Refund request handling" />
             </div>
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1.5 text-sm font-medium">Start from</legend>
+              <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">
+                {WORKFLOW_TEMPLATES.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={template === item.key}
+                    data-cy={`template-${item.key}`}
+                    onClick={() => setTemplate(item.key)}
+                    className={cn(
+                      "hover:bg-muted/60 rounded-xl border p-3 text-left transition-colors",
+                      template === item.key && "border-brand bg-muted/60",
+                    )}
+                  >
+                    <span className="block text-sm font-semibold">{item.name}</span>
+                    <span className="text-muted-foreground block text-xs">{item.description}</span>
+                  </button>
+                ))}
+              </div>
+              {template !== "blank" && !agentVersion ? (
+                <p className="text-muted-foreground text-2xs">No published voice agent yet: the agent step will ask you to pick one.</p>
+              ) : null}
+            </fieldset>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setNameOpen(false)}>
                 Cancel

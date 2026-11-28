@@ -10,7 +10,9 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowNode>) {
   const summary = Object.values(data.config).find(Boolean);
   const problems = (data as { problems?: { severity: string; message: string }[] }).problems ?? [];
   // Run overlay (walk-through or a real run): paint status on the same canvas.
-  const runState = (data as { runState?: "active" | "done" | "failed" }).runState;
+  const runState = (data as { runState?: "active" | "done" | "failed" | "waiting" }).runState;
+  // Diff before publish (DAG-41): added / changed / removed relative to the live version.
+  const diff = (data as { diff?: "added" | "changed" | "removed" | null }).diff ?? null;
   const hasError = problems.some((p) => p.severity === "error");
   const hasWarning = !hasError && problems.length > 0;
   return (
@@ -24,8 +26,13 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowNode>) {
         runState === "active" && "outline outline-[3px] outline-offset-2 outline-brand motion-safe:animate-pulse",
         runState === "done" && "bg-verified-bg ring-1 ring-verified/50",
         runState === "failed" && "bg-critical-bg ring-2 ring-critical/40",
+        runState === "waiting" && "bg-degraded-bg ring-2 ring-degraded/40",
+        diff === "added" && "ring-2 ring-verified/60",
+        diff === "changed" && "ring-2 ring-degraded/60",
+        diff === "removed" && "opacity-60 ring-2 ring-critical/60 border-dashed",
       )}
       data-run-state={runState}
+      data-diff={diff ?? undefined}
       title={problems.map((p) => p.message).join("\n") || undefined}
       style={{ borderTopColor: meta.color }}
     >
@@ -66,9 +73,14 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowNode>) {
         </span>
       </div>
       <b className="mt-2 block text-sm font-semibold">{data.label}</b>
+      {diff ? (
+        <span className={cn("mt-1 block text-2xs font-semibold uppercase", diff === "added" ? "text-verified" : diff === "changed" ? "text-degraded" : "text-critical")}>
+          {diff === "removed" ? "Removed in draft" : diff === "added" ? "New in draft" : "Changed"}
+        </span>
+      ) : null}
       {runState ? (
         <span className="text-muted-foreground mt-1 block text-2xs font-medium">
-          {runState === "active" ? "Running now" : runState === "done" ? "Done" : "Failed"}
+          {runState === "active" ? "Running now" : runState === "done" ? "Done" : runState === "waiting" ? "Waiting" : "Failed"}
         </span>
       ) : null}
       {summary ? (

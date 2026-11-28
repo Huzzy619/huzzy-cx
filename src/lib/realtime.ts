@@ -19,7 +19,9 @@ export type FrameType =
   | "interaction.updated"
   | "intervention.started"
   | "intervention.changed"
-  | "intervention.ended";
+  | "intervention.ended"
+  | "workflow_run.updated"
+  | "campaign.updated";
 
 export type Frame = { type: FrameType | string; payload: Record<string, unknown> };
 export type ConnectionState = "idle" | "connecting" | "live" | "reconnecting" | "failed";

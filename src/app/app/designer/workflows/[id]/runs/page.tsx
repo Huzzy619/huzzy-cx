@@ -1,6 +1,6 @@
 "use client";
 
-import { humanize } from "@/lib/format";
+import { formatDateTime, humanize } from "@/lib/format";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -12,6 +12,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
 import type { WorkflowDefinitionRecord, WorkflowRunRecord } from "@/lib/workflow-types";
+
+const FINISHED = new Set(["succeeded", "failed", "rejected"]);
+
+function runDuration(run: WorkflowRunRecord): string {
+  if (!FINISHED.has(run.status) || !run.updated_at) return "";
+  const seconds = Math.max(1, Math.round((Date.parse(run.updated_at) - Date.parse(run.created_at)) / 1000));
+  return ` · took ${seconds}s`;
+}
 
 export default function WorkflowRunsPage() {
   const params = useParams<{ id: string }>();
@@ -64,13 +72,17 @@ export default function WorkflowRunsPage() {
               <Link
                 key={run.id}
                 href={`/app/designer/workflows/${id}?run=${run.id}`}
-                className="flex items-center gap-3 px-4 py-3"
+                data-cy="run-row"
+                className="hover:bg-muted/40 flex items-center gap-3 px-4 py-3"
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">
-                    {run.node_id ? `At ${run.node_id}` : run.phase}
+                    {formatDateTime(run.created_at)} · v{run.version}
                   </p>
-                  <p className="text-muted-foreground text-xs">Version {run.version}</p>
+                  <p className="text-muted-foreground text-xs">
+                    {run.outcome ? `Outcome ${humanize(run.outcome)}` : `Phase ${humanize(run.phase)}`}
+                    {runDuration(run)}
+                  </p>
                 </div>
                 <Badge variant="outline">{humanize(run.status)}</Badge>
                 <ChevronRight size={15} className="text-muted-foreground shrink-0" />
