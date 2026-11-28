@@ -22,6 +22,8 @@ export default function ProfilePage() {
   const [confirmPw, setConfirmPw] = useState("");
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  // Inputs stay disabled until the profile has loaded, so a late load never overwrites typing.
+  const [profileLoaded, setProfileLoaded] = useState(false);
   const mismatch = confirmPw.length > 0 && confirmPw !== newPw;
   const sameAsCurrent = newPw.length > 0 && newPw === currentPw;
   const pwValid = currentPw.length > 0 && passwordValid(newPw) && !mismatch && !sameAsCurrent;
@@ -32,6 +34,7 @@ export default function ProfilePage() {
         setFullName(me.full_name);
         setPhone(me.phone_number ?? "");
         setEmail(me.email ?? "");
+        setProfileLoaded(true);
       })
       .catch((caught) => {
         setError(caught instanceof ApiError ? caught.message : "Could not load your profile.");
@@ -81,13 +84,15 @@ export default function ProfilePage() {
         <CardContent className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="full-name">Full name</Label>
-            <Input id="full-name" value={fullName} onChange={(event) => setFullName(event.target.value)} />
+            <Input id="full-name" disabled={!profileLoaded} value={fullName} onChange={(event) => setFullName(event.target.value)} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="phone">Phone number</Label>
-            <Input id="phone" value={phone} onChange={(event) => setPhone(event.target.value)} />
+            <Input id="phone" disabled={!profileLoaded} value={phone} onChange={(event) => setPhone(event.target.value)} />
           </div>
-          <Button onClick={() => void saveProfile()}>Save profile</Button>
+          <Button disabled={!profileLoaded} onClick={() => void saveProfile()}>
+            Save profile
+          </Button>
         </CardContent>
       </Card>
       <Card>

@@ -26,10 +26,17 @@ describe("Optimistic updates", () => {
 
   it("a failed inbox load says so instead of showing an empty inbox", () => {
     cy.loginSession("owner").then(() => {
+      // The page's first load is slow and succeeds; it must not wipe the newer, failed load's error.
+      cy.intercept({ method: "GET", url: "**/notifications*", times: 1 }, (req) => {
+        req.on("response", (res) => {
+          res.setDelay(2500);
+        });
+      }).as("slowFirst");
       cy.visitApp("/app");
       cy.intercept("GET", "**/notifications*", { statusCode: 500, body: {} }).as("inbox");
       cy.get('button[aria-label="Notifications"]').click();
       cy.wait("@inbox");
+      cy.wait("@slowFirst");
       cy.get('[data-cy="notifications-error"]').should("contain", "Couldn’t load notifications");
     });
   });

@@ -38,14 +38,21 @@ export function NotificationsPopover() {
 
   // Reads sent but not yet confirmed: a refetch landing meanwhile must not undo them.
   const pendingReads = useRef(new Map<string, string>());
+  // Loads can overlap (mount, open, live frames); only the newest may apply, so a slow older
+  // response never overwrites a newer result or clears its error.
+  const loadSeq = useRef(0);
   const load = useCallback(() => {
+    const seq = ++loadSeq.current;
     tenantPage<InboxItem>("/notifications")
       .then((rows) => {
+        if (seq !== loadSeq.current) return;
         setItems(rows.map((row) => (pendingReads.current.has(row.id) ? { ...row, read_at: pendingReads.current.get(row.id)! } : row)));
         setLoadError(false);
       })
       // A failed load is not an empty inbox (CMP-22).
-      .catch(() => setLoadError(true));
+      .catch(() => {
+        if (seq === loadSeq.current) setLoadError(true);
+      });
   }, []);
 
   // Count is live (RT-31): load once, then on every new in-app notification and after a reconnect.

@@ -3,9 +3,10 @@
 describe("Profile", () => {
   it("updates full name and phone → persists on reload", () => {
     cy.loginSession("owner");
+    // The form stays disabled until the profile loads, so the load can't land on top of typing.
     cy.visitApp("/app/profile");
     const name = `Cypress Profile ${Date.now()}`;
-    cy.get("#full-name").clear().type(name);
+    cy.get("#full-name").should("be.enabled").clear().type(name);
     cy.get("#phone").clear().type("+2348011112222");
     cy.contains("button", /Save profile/i).click();
     cy.contains(/saved|updated/i, { timeout: 15000 }).should("exist");
