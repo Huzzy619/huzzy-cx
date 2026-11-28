@@ -16,7 +16,9 @@ export type FrameType =
   | "offer.expired"
   | "summary.ready"
   | "notification.toast"
-  | "interaction.updated";
+  | "interaction.updated"
+  | "workflow_run.updated"
+  | "campaign.updated";
 
 export type Frame = { type: FrameType | string; payload: Record<string, unknown> };
 export type ConnectionState = "idle" | "connecting" | "live" | "reconnecting" | "failed";

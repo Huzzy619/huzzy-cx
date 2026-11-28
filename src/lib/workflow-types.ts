@@ -237,7 +237,42 @@ export interface WorkflowDefinitionRecord {
   channel_scope: string;
   draft: WorkflowDocument;
   published_version: number | null;
+  /** DAG-31: never published, or explicitly reopened with "Create draft from vN". */
+  has_open_draft?: boolean;
+  draft_from_version?: number | null;
   trigger: string;
+  updated_at: string;
+}
+
+export interface WorkflowVersionRecord {
+  id: string;
+  version: number;
+  published_at: string;
+  published_by: string | null;
+  document?: WorkflowDocument;
+}
+
+export type RunStepState = "active" | "succeeded" | "failed" | "waiting";
+
+export interface WorkflowRunPath {
+  id: string;
+  definition_id: string;
+  status: string;
+  phase: string;
+  node_id: string | null;
+  version: number;
+  document: WorkflowDocument;
+  steps: {
+    node_id: string;
+    status: string;
+    state: RunStepState;
+    started_at: string | null;
+    finished_at: string | null;
+    error: string;
+    exit_reason: string;
+  }[];
+  interaction_id: string | null;
+  created_at: string;
   updated_at: string;
 }
 
@@ -251,6 +286,8 @@ export interface WorkflowRunRecord {
   phase: string;
   snapshot: { node_id: string | null; phase: string };
   created_at: string;
+  updated_at?: string;
+  outcome?: string;
   nodes?: { node_id: string; status: string; output: Record<string, unknown>; error: string }[];
 }
 
@@ -259,7 +296,12 @@ export interface ValidationIssue {
   message: string;
   /** The step this problem belongs to, so the canvas can mark it. */
   nodeId?: string;
+  /** The line this problem belongs to (unlabelled branch). */
+  edgeId?: string;
 }
+
+/** Every path leaving these steps must say which outcome it is for (DAG-22/51). */
+export const BRANCHING_KINDS = new Set<NodeKind>(["condition", "agent", "jev"]);
 
 /**
  * Which canvas steps does an issue belong to? Local checks carry a nodeId; server messages
@@ -331,6 +373,21 @@ export function validateWorkflow(nodes: WorkflowNode[], edges: Edge[]): Validati
         });
       }
     });
+
+  const kindById = new Map(nodes.map((node) => [node.id, node]));
+  const flagged = new Set<string>();
+  edges.forEach((edge) => {
+    const source = kindById.get(edge.source);
+    if (!source || !BRANCHING_KINDS.has(source.data.kind)) return;
+    if (String(edge.label ?? "").trim()) return;
+    issues.push({
+      severity: "error",
+      nodeId: flagged.has(source.id) ? undefined : source.id,
+      edgeId: edge.id,
+      message: `"${source.data.label}" has a path with no label. Click the line’s label and pick when to take it.`,
+    });
+    flagged.add(source.id);
+  });
 
   if (issues.length === 0) issues.push({ severity: "info", message: "No structural problems found in this draft." });
   return issues;

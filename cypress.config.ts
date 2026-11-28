@@ -1,8 +1,12 @@
 import { defineConfig } from "cypress";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 
-const API_COMPOSE_DIR = path.resolve(__dirname, "../huzzy-cx-api");
+// Worktrees live elsewhere; fall back to this directory (docker exec ignores cwd anyway).
+const API_COMPOSE_DIR = existsSync(path.resolve(__dirname, "../huzzy-cx-api")) ? path.resolve(__dirname, "../huzzy-cx-api") : __dirname;
+// An API checkout whose code should run a seed (models or signals the container doesn't have yet).
+const API_WORKTREE = process.env.CYPRESS_API_WORKTREE || "";
 const API_CONTAINER = process.env.CYPRESS_API_CONTAINER || "huzzy-cx-api";
 
 function djangoShell(script: string): string {
@@ -19,6 +23,116 @@ function djangoShell(script: string): string {
   return output.trim();
 }
 
+/** Run a seed with the branch's own API code when CYPRESS_API_WORKTREE is set (signals, new models). */
+function branchShell(script: string): string {
+  if (!API_WORKTREE) return djangoShell(script);
+  const output = execFileSync("uv", ["run", "python", "manage.py", "shell", "-c", script], {
+    cwd: API_WORKTREE,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  return output.trim();
+}
+
+/** S20: a run on the definition's live version with one record per step (status + timestamps). */
+function seedWorkflowRun({
+  definitionId,
+  steps,
+  current,
+  phase = "running",
+  status = "running",
+}: {
+  definitionId: string;
+  steps: { node_id: string; status: string; error?: string }[];
+  current?: string;
+  phase?: string;
+  status?: string;
+}) {
+  const script = `
+import json, uuid
+from datetime import timedelta
+from django.utils import timezone
+from apps.workflows.models import WorkflowDefinition, WorkflowRun, WorkflowRunNode
+definition = WorkflowDefinition.objects.get(pk=${JSON.stringify(definitionId)})
+version = definition.versions.order_by("-version_int").first()
+run = WorkflowRun.objects.create(
+    organisation_id=definition.organisation_id, definition=definition, dag_version=version,
+    temporal_workflow_id="e2e", status=${JSON.stringify(status)},
+    snapshot={"node_id": ${JSON.stringify(current ?? null)}, "phase": ${JSON.stringify(phase)}},
+    state_json={}, correlation_id=uuid.uuid4(),
+)
+now = timezone.now()
+steps = json.loads(${JSON.stringify(JSON.stringify(steps))})
+for index, step in enumerate(steps):
+    WorkflowRunNode.objects.create(
+        run=run, node_id=step["node_id"], status=step["status"], error=step.get("error", ""),
+        started_at=now - timedelta(seconds=60 - index * 5),
+        finished_at=None if step["status"] == "running" else now - timedelta(seconds=58 - index * 5),
+    )
+print(json.dumps({"run_id": str(run.id)}))
+`;
+  return parseJson(djangoShell(script));
+}
+
+/** S32: attempts on a campaign's contacts. Runs on the branch API so live frames fire. */
+function seedCampaignAttempts({
+  campaignId,
+  contacts = 0,
+  attempts,
+  markRunning = false,
+}: {
+  campaignId: string;
+  contacts?: number;
+  attempts: { status: string; connected?: boolean; disposition?: string }[];
+  markRunning?: boolean;
+}) {
+  const script = `
+import json
+from datetime import timedelta
+from django.utils import timezone
+from apps.campaigns.models import CampaignContact, DialAttempt, OutboundCampaign
+from apps.interactions.models import Interaction
+campaign = OutboundCampaign.objects.select_related("contact_centre").get(pk=${JSON.stringify(campaignId)})
+now = timezone.now()
+existing = campaign.contacts.count()
+for index in range(${Number(contacts) || 0}):
+    CampaignContact.objects.create(
+        organisation_id=campaign.organisation_id, campaign=campaign,
+        phone_number="+23481" + str((campaign.id.int + existing + index) % 10**8).zfill(8),
+        consent_ref="e2e-consent", consent_at=now - timedelta(days=1), consent_purpose=campaign.purpose,
+        time_zone="Africa/Lagos",
+    )
+if ${markRunning ? "True" : "False"}:
+    campaign.status = "running"
+    campaign.run_started_at = now
+    campaign.save(update_fields=["status", "run_started_at", "updated_at"])
+pending = list(campaign.contacts.filter(attempt_count=0).order_by("created_at"))
+specs = json.loads(${JSON.stringify(JSON.stringify(attempts))})
+for spec, contact in zip(specs, pending):
+    interaction = None
+    if spec.get("disposition") is not None or spec.get("connected"):
+        interaction = Interaction.objects.create(
+            organisation_id=campaign.organisation_id, contact_centre=campaign.contact_centre,
+            channel=Interaction.Channel.VOICE, direction=Interaction.Direction.OUTBOUND,
+            status="completed" if spec["status"] == "completed" else "in_progress",
+            to_number=contact.phone_number, is_simulation=True, started_at=now,
+            disposition_code=spec.get("disposition") or "",
+        )
+    DialAttempt.objects.create(
+        organisation_id=campaign.organisation_id, campaign=campaign, campaign_contact=contact,
+        interaction=interaction, status=spec["status"], attempt_number=1,
+        connected_at=now if spec.get("connected") else None,
+        ended_at=now if spec["status"] in ("completed", "failed", "abandoned") else None,
+    )
+    contact.attempt_count = 1
+    contact.last_attempt_at = now
+    contact.save(update_fields=["attempt_count", "last_attempt_at", "updated_at"])
+print(json.dumps({"contacts": campaign.contacts.count(), "attempts": campaign.dial_attempts.count()}))
+`;
+  return parseJson(branchShell(script));
+}
+
 function lastLine(output: string): string {
   const line = output.split("\n").filter(Boolean).at(-1);
   if (!line) throw new Error(`Empty django shell output:\n${output}`);
@@ -26,7 +140,9 @@ function lastLine(output: string): string {
 }
 
 function parseJson(output: string) {
-  return JSON.parse(lastLine(output));
+  // Ignore trailing noise (e.g. telemetry lines); the payload is the last JSON object printed.
+  const json = output.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("{")).at(-1);
+  return JSON.parse(json ?? lastLine(output));
 }
 
 type OtpArgs = {
@@ -616,6 +732,12 @@ print(row.id)`),
         },
         "db:setMembershipRole"(args: { email: string; role: string }) {
           return setMembershipRole(args);
+        },
+        "db:seedWorkflowRun"(args: Parameters<typeof seedWorkflowRun>[0]) {
+          return seedWorkflowRun(args);
+        },
+        "db:seedCampaignAttempts"(args: Parameters<typeof seedCampaignAttempts>[0]) {
+          return seedCampaignAttempts(args);
         },
         log(message: string) {
           console.log(message);
