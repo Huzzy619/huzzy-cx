@@ -7,8 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
 import { ApiError, apiUrl, getAccessToken, tenantApi, tenantPath } from "@/lib/api";
 import { cn } from "@/lib/utils";
+
+import { downloadAudienceTemplate, useAudienceColumns, type AudienceColumn } from "./audience-columns";
 
 export type AudienceImportRecord = {
   id: string;
@@ -24,22 +27,16 @@ export type AudienceImportRecord = {
   report: {
     rows: { line: number; phone: string; reason: string; label: string }[];
     consent_at_source: "column" | "attestation_time";
+    example_rows_skipped?: number;
   };
 };
 
-type Field = "phone_number" | "name" | "consent_ref" | "consent_at" | "time_zone";
-
-const FIELDS: { key: Field; label: string; required?: boolean; hint: string }[] = [
-  { key: "phone_number", label: "Phone number", required: true, hint: "With country code, e.g. +2348012345678" },
-  { key: "consent_ref", label: "Consent reference", required: true, hint: "Where the consent evidence lives" },
-  { key: "name", label: "Name", hint: "Optional" },
-  { key: "time_zone", label: "Time zone", hint: "IANA name, e.g. Africa/Lagos. Unmapped uses the default below" },
-  { key: "consent_at", label: "Consent date", hint: "Unmapped uses the time you attest" },
-];
+type Field = string;
 
 const NONE = "__none__";
 
-const GUESS: Record<Field, RegExp> = {
+// Fallback guesses for files that don't use the template headings.
+const GUESS: Record<string, RegExp> = {
   phone_number: /phone|msisdn|mobile|number/i,
   name: /name/i,
   consent_ref: /consent.?(ref|id|reference)?$|consent_ref/i,
@@ -70,12 +67,22 @@ function headersOf(text: string): string[] {
   return out.filter(Boolean);
 }
 
-function guessMapping(headers: string[]): Record<Field, string> {
+function guessMapping(headers: string[], keys: string[]): Record<Field, string> {
   const used = new Set<string>();
   const mapping = {} as Record<Field, string>;
-  // Most specific first so "consent_at" isn't taken by the consent reference.
-  for (const key of ["consent_at", "time_zone", "phone_number", "consent_ref", "name"] as Field[]) {
-    const hit = headers.find((header) => !used.has(header) && GUESS[key].test(header));
+  // Template headings map to themselves first.
+  for (const key of keys) {
+    if (headers.includes(key)) {
+      mapping[key] = key;
+      used.add(key);
+    }
+  }
+  // Then the most specific guesses, so "consent_at" isn't taken by the consent reference.
+  const order = ["consent_at", "time_zone", "phone_number", "consent_ref", "name"];
+  for (const key of [...order.filter((item) => keys.includes(item)), ...keys.filter((item) => !order.includes(item))]) {
+    if (mapping[key]) continue;
+    const pattern = GUESS[key];
+    const hit = pattern ? headers.find((header) => !used.has(header) && pattern.test(header)) : undefined;
     mapping[key] = hit ?? "";
     if (hit) used.add(hit);
   }
@@ -84,9 +91,11 @@ function guessMapping(headers: string[]): Record<Field, string> {
 
 /** STUDIO-61 Audience: upload → map columns → validation report → import valid rows (+ error file). */
 export function AudienceImport({ campaignId, defaultTimeZone, onImported }: { campaignId: string; defaultTimeZone: string; onImported: (message: string) => void }) {
+  const { columns, fileName: templateName, error: columnsError, retry: retryColumns } = useAudienceColumns();
+  const fields: AudienceColumn[] = columns ?? [];
   const [file, setFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
-  const [mapping, setMapping] = useState<Record<Field, string>>({ phone_number: "", name: "", consent_ref: "", consent_at: "", time_zone: "" });
+  const [mapping, setMapping] = useState<Record<Field, string>>({});
   const [custom, setCustom] = useState<string[]>([]);
   const [zone, setZone] = useState(defaultTimeZone || "Africa/Lagos");
   const [report, setReport] = useState<AudienceImportRecord | null>(null);
@@ -107,7 +116,10 @@ export function AudienceImport({ campaignId, defaultTimeZone, onImported }: { ca
       return;
     }
     setHeaders(found);
-    const guessed = guessMapping(found);
+    const guessed = guessMapping(
+      found,
+      fields.map((field) => field.key),
+    );
     setMapping(guessed);
     setCustom(found.filter((header) => !Object.values(guessed).includes(header)));
     setName(picked.name.replace(/\.csv$/i, ""));
@@ -149,6 +161,15 @@ export function AudienceImport({ campaignId, defaultTimeZone, onImported }: { ca
     }
   }
 
+  async function downloadTemplate() {
+    setError("");
+    try {
+      await downloadAudienceTemplate(templateName);
+    } catch {
+      setError("Could not download the template. Try again.");
+    }
+  }
+
   async function downloadErrors() {
     if (!report) return;
     try {
@@ -179,17 +200,58 @@ export function AudienceImport({ campaignId, defaultTimeZone, onImported }: { ca
 
   return (
     <div className="space-y-4" data-cy="audience-import">
+      <div className="bg-muted/40 space-y-2 rounded-xl border p-3" data-cy="audience-template">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-medium">Start from the template</p>
+            <p className="text-muted-foreground text-xs">Add one person per row under these headings. A file that keeps them needs no column matching.</p>
+          </div>
+          <Button variant="outline" size="sm" data-cy="download-template" disabled={!columns} onClick={() => void downloadTemplate()}>
+            <Download size={13} /> Download CSV template
+          </Button>
+        </div>
+        {columnsError ? (
+          <p role="alert" className="text-critical text-xs">
+            {columnsError}{" "}
+            <button type="button" className="underline" onClick={retryColumns}>
+              Try again
+            </button>
+          </p>
+        ) : !columns ? (
+          <p className="text-muted-foreground text-xs" aria-busy="true">
+            Loading the columns…
+          </p>
+        ) : (
+          <ul className="grid gap-1 text-xs sm:grid-cols-2" data-cy="template-columns">
+            {columns.map((column) => (
+              <li key={column.key} className="flex flex-wrap items-baseline gap-1.5" data-cy={`template-column-${column.key}`}>
+                <code className="font-medium">{column.key}</code>
+                {column.required ? (
+                  <Badge variant="outline" className="text-2xs">
+                    Required
+                  </Badge>
+                ) : (
+                  <span className="text-muted-foreground text-2xs">Optional</span>
+                )}
+                <span className="text-muted-foreground basis-full">{column.hint}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {columns ? <p className="text-muted-foreground text-2xs">The example row in the template is skipped on import, so you can leave it or delete it. Extra columns can be kept as custom fields.</p> : null}
+      </div>
+
       <div className="space-y-1.5">
         <Label htmlFor="audience-csv">Contact CSV</Label>
-        <Input id="audience-csv" type="file" accept=".csv,text/csv" onChange={(event) => void choose(event)} data-cy="audience-file" />
-        <p className="text-muted-foreground text-xs">Any column names. You map them next. Up to 5 MB.</p>
+        <Input id="audience-csv" type="file" accept=".csv,text/csv" disabled={!columns} onChange={(event) => void choose(event)} data-cy="audience-file" />
+        <p className="text-muted-foreground text-xs">The template, or any CSV with a header row: you match its columns next. Up to 5 MB.</p>
       </div>
 
       {headers.length && !report ? (
         <div className="space-y-3 rounded-xl border p-3" data-cy="column-mapping">
           <p className="text-sm font-medium">Map your columns</p>
           <div className="grid gap-3 md:grid-cols-2">
-            {FIELDS.map((field) => (
+            {fields.map((field) => (
               <div key={field.key} className="space-y-1">
                 <Label htmlFor={`map-${field.key}`}>
                   {field.label}
@@ -244,7 +306,7 @@ export function AudienceImport({ campaignId, defaultTimeZone, onImported }: { ca
               </div>
             </div>
           ) : null}
-          <Button data-cy="validate-import" disabled={busy || !mapping.phone_number || !mapping.consent_ref} onClick={() => void validate()}>
+          <Button data-cy="validate-import" disabled={busy || fields.some((field) => field.required && !mapping[field.key])} onClick={() => void validate()}>
             <FileUp size={14} /> {busy ? "Checking…" : "Check the file"}
           </Button>
         </div>
@@ -271,6 +333,11 @@ export function AudienceImport({ campaignId, defaultTimeZone, onImported }: { ca
                 </li>
               ))}
             </ul>
+          ) : null}
+          {report.report.example_rows_skipped ? (
+            <p className="text-muted-foreground text-2xs" data-cy="example-skipped">
+              The template’s example row was skipped.
+            </p>
           ) : null}
           {report.report.consent_at_source === "attestation_time" ? (
             <p className="text-muted-foreground text-2xs">No consent date column: each contact’s consent date is recorded as the time you attest below.</p>
