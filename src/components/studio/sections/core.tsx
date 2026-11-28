@@ -20,6 +20,8 @@ export function CoreSection({ value, patch, refineInstruction, onRefineInstructi
         {lint}
         <Field label="Greeting">
           <Input
+            id="greeting"
+            data-cy="studio-greeting"
             value={value.greeting}
             onChange={(event) => patch({ greeting: event.target.value })}
           />

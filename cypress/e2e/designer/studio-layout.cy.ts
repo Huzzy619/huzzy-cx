@@ -13,14 +13,14 @@ describe("Agent Studio layout (STUDIO-10, SPACE-60)", () => {
         cy.get('[data-cy="studio-rail"]').should("be.visible");
         cy.get('[data-cy="studio-section"]').should("be.visible");
         cy.get('[data-cy="studio-try-it"]').should("be.visible");
-        cy.get('[data-cy="studio-section"]').contains("Greeting").parent().find("input").clear().type("Welcome to Kora");
+        cy.get('[data-cy="studio-greeting"]').clear().type("Welcome to Kora");
         cy.get('[data-cy="try-it-chat"]').click();
         cy.get('textarea[placeholder*="customer message" i]').type("Hello{enter}");
         cy.wait("@chat");
         cy.get('[data-cy="try-it-timeline"]').should("contain", "Hi there!");
         // Still on the Core section, with the edit in place.
         cy.get('[data-cy="studio-rail-core"]').should("have.attr", "aria-current", "page");
-        cy.get('[data-cy="studio-section"]').contains("Greeting").parent().find("input").should("have.value", "Welcome to Kora");
+        cy.get('[data-cy="studio-greeting"]').should("have.value", "Welcome to Kora");
       });
     });
   });

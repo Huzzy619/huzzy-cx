@@ -24,7 +24,7 @@ describe("Suite allowance (STUDIO-33a)", () => {
         cy.get('[data-cy="try-it-suite"]').click();
         cy.get('[data-cy="suite-run"]').should("be.enabled").click();
         cy.get('[data-cy="suite-summary"]', { timeout: 30000 }).should("contain", "1/1 passing");
-        cy.get('[data-cy="studio-section"]').contains("Greeting").parent().find("input").type(" Hi.");
+        cy.get('[data-cy="studio-greeting"]').type(" Hi.");
         cy.get('[data-cy="save-state"]', { timeout: 5000 }).should("contain", "Saved");
         cy.task("db:setSuiteUsage", { organisationId: session.organisationId, textRuns: 500, credits: 0 });
         cy.get('[data-cy="voice-agent-publish"]').click();

@@ -40,7 +40,7 @@ describe("Publish gate (STUDIO-33/43)", () => {
           assertions: { must_not_call: ["verify_caller_identity"] },
         });
         cy.get('[data-cy="studio-rail-core"]').click();
-        cy.get('[data-cy="studio-section"]').contains("Greeting").parent().find("input").type(" Welcome.");
+        cy.get('[data-cy="studio-greeting"]').type(" Welcome.");
         cy.get('[data-cy="save-state"]', { timeout: 5000 }).should("contain", "Saved");
         cy.get('[data-cy="try-it-suite"]').click();
         cy.reload();
