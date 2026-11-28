@@ -31,6 +31,8 @@ import {
 
 type IntegrationsTab = "sources" | "connect" | "knowledge";
 
+const DOCUMENT_POLL_MS = 4000;
+
 const TAB_VALUES: IntegrationsTab[] = ["sources", "connect", "knowledge"];
 
 function parseTab(value: string | null): IntegrationsTab {
@@ -305,6 +307,31 @@ function IntegrationsPageInner() {
       .finally(() => setDocsLoading(false));
   }, [selectedKnowledgeId]);
 
+  // Uploads and URL imports convert in the background: refresh until none is
+  // pending.
+  const hasPendingDocument = documents.some((row) => row.status === "pending");
+  useEffect(() => {
+    if (!selectedKnowledgeId || !hasPendingDocument) return;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const rows = await tenantPage<KnowledgeDocument>(
+          `/integrations/knowledge/sources/${selectedKnowledgeId}/documents`,
+        );
+        // The selected source may have changed while this request was out.
+        if (cancelled) return;
+        setDocuments(rows);
+        if (!rows.some((row) => row.status === "pending")) await loadKnowledge();
+      } catch {
+        // Keep the last list; the next tick tries again.
+      }
+    }, DOCUMENT_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [selectedKnowledgeId, hasPendingDocument, loadKnowledge]);
+
   async function validateOpenApi() {
     const raw = oaSpecJson.trim() || oaSpecUrl.trim();
     if (!raw) {
@@ -559,6 +586,7 @@ function IntegrationsPageInner() {
   }
 
   function documentSavedMessage(doc: KnowledgeDocument) {
+    if (doc.status === "pending") return "Converting… the status updates automatically.";
     return doc.status === "indexed"
       ? "Document indexed."
       : `Document saved (${doc.last_error_class || doc.status}).`;
