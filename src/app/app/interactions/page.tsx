@@ -1,11 +1,13 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 
+import { SampleBanner, SampleOffer } from "@/components/activation/sample";
 import { InteractionsTable } from "@/components/interactions-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { sampleSuperseded, showsSample, useOnboardingProfile } from "@/lib/activation";
 import { useSessionStore } from "@/stores/session";
 
 const VIEWS = [
@@ -35,6 +37,14 @@ function Conversations() {
   const requested = params.get("view");
   const view: ViewKey = VIEWS.some((v) => v.key === requested) ? (requested as ViewKey) : fallback;
   const current = VIEWS.find((v) => v.key === view)!;
+  // Sample mode is for owners and admins setting up (ACT-30); the profile is org-scoped.
+  const canManage = persona === "owner" || persona === "admin";
+  const { profile, reload } = useOnboardingProfile(canManage);
+  const [tableKey, setTableKey] = useState(0);
+  const refresh = () => {
+    reload();
+    setTableKey((n) => n + 1);
+  };
 
   function choose(next: ViewKey) {
     const search = new URLSearchParams(params.toString());
@@ -46,6 +56,11 @@ function Conversations() {
   return (
     <main className="space-y-6">
       <PageHeader title="Conversations" description="Every call and chat, newest first." />
+      {canManage && showsSample(profile) ? (
+        <SampleBanner onRemoved={refresh} autoOff={sampleSuperseded(profile)} />
+      ) : canManage && profile && profile.sample_count === 0 && !profile.has_real_conversations ? (
+        <SampleOffer onEnabled={refresh} />
+      ) : null}
       <div className="flex flex-wrap gap-1" role="group" aria-label="View">
         {VIEWS.map((option) => (
           <Button
@@ -60,7 +75,7 @@ function Conversations() {
           </Button>
         ))}
       </div>
-      <InteractionsTable key={view} view={view} emptyTitle={`No ${current.label.toLowerCase()} conversations`} emptyDescription={current.empty} />
+      <InteractionsTable key={`${view}-${tableKey}`} view={view} emptyTitle={`No ${current.label.toLowerCase()} conversations`} emptyDescription={current.empty} />
     </main>
   );
 }

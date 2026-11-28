@@ -1,5 +1,6 @@
 "use client";
 
+import { apiReferenceUrl, docsUrl } from "@/lib/docs";
 import { ArrowUpRight } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -62,6 +63,15 @@ function Section({ title, rows }: { title: string; rows: { keys: string[]; label
   );
 }
 
+/** Help → docs (SPACE-03, ACT-54). Links follow NEXT_PUBLIC_DOCS_URL once Mintlify is connected. */
+const HELP_LINKS = [
+  { label: "Documentation", href: () => docsUrl() },
+  { label: "Quickstart", href: () => docsUrl("getting-started") },
+  { label: "API reference", href: () => apiReferenceUrl() },
+  { label: "Webhooks", href: () => docsUrl("api/webhooks") },
+  { label: "Telephony and BYOC", href: () => docsUrl("voice") },
+];
+
 /** The keyboard map and help links (INT-02, SPACE-03). */
 export function ShortcutMap({
   open,
@@ -84,14 +94,24 @@ export function ShortcutMap({
           <Section title="Go to" rows={goTargets.map((target) => ({ keys: ["G", target.key.toUpperCase()], label: `Go to ${target.label}` }))} />
           <Section title="Escalation desk" rows={DESK} />
         </div>
-        <a
-          href="/docs"
-          target="_blank"
-          rel="noreferrer"
-          className="text-brand-text inline-flex items-center gap-1 text-sm font-medium hover:underline"
-        >
-          Open the documentation <ArrowUpRight size={14} />
-        </a>
+        <nav aria-label="Help" data-cy="help-docs" className="space-y-2 border-t pt-4">
+          <p className="text-sm font-semibold">Help</p>
+          <ul className="grid gap-1.5 text-sm sm:grid-cols-2">
+            {HELP_LINKS.map((link) => (
+              <li key={link.label}>
+                <a
+                  href={link.href()}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-cy="help-doc-link"
+                  className="text-brand-text inline-flex items-center gap-1 font-medium hover:underline"
+                >
+                  {link.label} <ArrowUpRight size={14} />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
       </DialogContent>
     </Dialog>
   );

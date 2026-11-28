@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default function BookDemoPage() {
-  redirect("/contact");
+  redirect("/contact?type=demo");
 }

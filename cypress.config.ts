@@ -2,7 +2,8 @@ import { defineConfig } from "cypress";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
-const API_COMPOSE_DIR = path.resolve(__dirname, "../huzzy-cx-api");
+// Worktrees override it (the sibling path does not exist there).
+const API_COMPOSE_DIR = process.env.CYPRESS_API_COMPOSE_DIR || path.resolve(__dirname, "../huzzy-cx-api");
 const API_CONTAINER = process.env.CYPRESS_API_CONTAINER || "huzzy-cx-api";
 
 function djangoShell(script: string): string {
@@ -17,6 +18,43 @@ function djangoShell(script: string): string {
     },
   );
   return output.trim();
+}
+
+/**
+ * Runs a Django shell from an API checkout on the host (S33): code that the API container does not
+ * have yet (new apps, new signals) must run from the checkout that has it. CYPRESS_API_DIR points at
+ * a worktree; by default it is the sibling API checkout.
+ */
+function hostDjangoShell(script: string): string {
+  const cwd = process.env.CYPRESS_API_DIR || API_COMPOSE_DIR;
+  const output = execFileSync("uv", ["run", "python", "manage.py", "shell", "-c", script], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  return output.trim();
+}
+
+/** One real (not sample, not simulation) conversation; its creation turns sample mode off (ACT-32). */
+function seedRealInteraction({ organisationId }: { organisationId: string }) {
+  const script = `
+import json
+from django.utils import timezone
+from apps.contact_centres.models import ContactCentre
+from apps.interactions.models import Interaction
+from apps.activation.models import OnboardingProfile
+
+centre = ContactCentre.objects.filter(organisation_id=${JSON.stringify(organisationId)}).first()
+now = timezone.now()
+row = Interaction.objects.create(
+    organisation_id=${JSON.stringify(organisationId)}, contact_centre=centre, channel="voice",
+    direction="inbound", status="completed", started_at=now, answered_at=now, ended_at=now,
+)
+profile = OnboardingProfile.objects.filter(organisation_id=${JSON.stringify(organisationId)}).first()
+print(json.dumps({"id": str(row.id), "sample_mode": bool(profile and profile.sample_mode)}))
+`;
+  return parseJson(hostDjangoShell(script));
 }
 
 function lastLine(output: string): string {
@@ -585,6 +623,9 @@ export default defineConfig({
         },
         "db:seedApproval"(args: { organisationId: string; initiatorEmail: string }) {
           return seedApproval(args);
+        },
+        "db:seedRealInteraction"(args: { organisationId: string }) {
+          return seedRealInteraction(args);
         },
         "db:seedCustomerInteraction"(args: SeedInteractionArgs) {
           return seedCustomerInteraction(args);

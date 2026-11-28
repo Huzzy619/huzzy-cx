@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { SampleBadge } from "@/components/activation/sample";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tenantApi } from "@/lib/api";
@@ -46,8 +47,9 @@ const pct = (value: number | null | undefined) => (value === null || value === u
  * server's analytics over the whole period (no page-of-rows maths). Lower is better for escalations,
  * abandonment and handle time, so their deltas are coloured the other way round (TOK-52).
  */
-export function FleetHome() {
-  const [period, setPeriod] = useState<Period>("today");
+export function FleetHome({ sample = false }: { sample?: boolean } = {}) {
+  // Sample conversations span the last week, so sample mode opens on 7 days (ACT-32).
+  const [period, setPeriod] = useState<Period>(sample ? "7" : "today");
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [reasons, setReasons] = useState<Reason[]>([]);
   const [agents, setAgents] = useState<AgentRow[]>([]);
@@ -55,7 +57,7 @@ export function FleetHome() {
 
   const load = useCallback(() => {
     const { from, to } = rangeFor(period);
-    const qs = new URLSearchParams({ from, to }).toString();
+    const qs = new URLSearchParams({ from, to, mode: sample ? "sample" : "real" }).toString();
     Promise.all([
       tenantApi<SummaryResponse>(`/analytics/summary?${qs}&compare=previous`),
       tenantApi<{ items: Reason[] }>(`/analytics/escalation-reasons?${qs}`),
@@ -68,7 +70,7 @@ export function FleetHome() {
         setError(false);
       })
       .catch(() => setError(true));
-  }, [period]);
+  }, [period, sample]);
 
   useEffect(() => {
     setSummary(null);
@@ -106,7 +108,7 @@ export function FleetHome() {
   return (
     <section data-cy="fleet-home" aria-label="AI fleet" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Your AI agents</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold">Your AI agents {sample ? <SampleBadge /> : null}</h2>
         <div className="flex gap-1" role="group" aria-label="Period">
           {PERIODS.map((option) => (
             <Button key={option.key} size="sm" variant={period === option.key ? "default" : "outline"} aria-pressed={period === option.key} onClick={() => setPeriod(option.key)}>
@@ -123,10 +125,10 @@ export function FleetHome() {
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Tile cy="tile-conversations" label="Conversations" value={current.conversations.toLocaleString()} change={delta.conversations} unit="" />
-            <Tile cy="tile-ai-resolved" label="AI resolved" value={pct(current.ai_resolved_rate)} change={delta.ai_resolved_rate} unit=" pts" hint="Finished with no person involved and the AI's outcome resolved." />
-            <Tile cy="tile-escalated" label="Escalated to a person" value={pct(current.escalated_rate)} change={delta.escalated_rate} unit=" pts" lowerIsBetter hint="Finished conversations a person accepted." />
-            <Tile cy="tile-handle" label="Average handle time" value={current.avg_handle_seconds === null ? "—" : formatDuration(current.avg_handle_seconds)} change={delta.avg_handle_seconds} unit="s" lowerIsBetter />
+            <Tile sample={sample} cy="tile-conversations" label="Conversations" value={current.conversations.toLocaleString()} change={delta.conversations} unit="" />
+            <Tile sample={sample} cy="tile-ai-resolved" label="AI resolved" value={pct(current.ai_resolved_rate)} change={delta.ai_resolved_rate} unit=" pts" hint="Finished with no person involved and the AI's outcome resolved." />
+            <Tile sample={sample} cy="tile-escalated" label="Escalated to a person" value={pct(current.escalated_rate)} change={delta.escalated_rate} unit=" pts" lowerIsBetter hint="Finished conversations a person accepted." />
+            <Tile sample={sample} cy="tile-handle" label="Average handle time" value={current.avg_handle_seconds === null ? "—" : formatDuration(current.avg_handle_seconds)} change={delta.avg_handle_seconds} unit="s" lowerIsBetter />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -215,6 +217,7 @@ function Tile({
   lowerIsBetter = false,
   hint,
   cy,
+  sample = false,
 }: {
   label: string;
   value: string;
@@ -223,12 +226,16 @@ function Tile({
   lowerIsBetter?: boolean;
   hint?: string;
   cy: string;
+  sample?: boolean;
 }) {
   const hasChange = typeof change === "number" && change !== 0;
   const better = hasChange && (lowerIsBetter ? change! < 0 : change! > 0);
   return (
     <div data-cy={cy} className="bg-card rounded-xl border px-4 py-3" title={hint}>
-      <p className="text-muted-foreground text-xs">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-muted-foreground text-xs">{label}</p>
+        {sample ? <SampleBadge /> : null}
+      </div>
       <p className="text-metric font-semibold tabular-nums">{value}</p>
       <p className={cn("text-xs tabular-nums", !hasChange ? "text-muted-foreground" : better ? "text-verified" : "text-critical")}>
         {hasChange ? (

@@ -16,7 +16,7 @@ const industries = [
   {
     icon: Landmark,
     title: "Fintech & financial services",
-    text: "Specialized agents verify identity, look up balances and payments, and escalate only when policy or complexity requires a human.",
+    text: "Specialized agents verify identity, look up transactions through your connected systems, and escalate only when policy or complexity requires a human.",
     href: "/solutions/fintech",
     moments: ["Payment hardship", "Card disputes", "Account access"],
   },

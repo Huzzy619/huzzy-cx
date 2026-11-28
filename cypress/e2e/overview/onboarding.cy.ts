@@ -23,10 +23,13 @@ describe("Overview onboarding", () => {
       cy.task("db:setOrganisationPlan", { organisationId: owner.organisationId, planCode: "kora_default" });
       cy.loginSession("owner", { email: owner.email });
       cy.visitApp("/app");
+      // S33: a fresh owner answers (or skips) the one-screen welcome first (ACT-01).
+      cy.get('[data-cy="welcome-skip"]').click();
       cy.get('[data-cy="onboarding-checklist"]').within(() => {
         cy.contains("Invite the team").parent().should("contain", "Optional");
         cy.contains("Create a campaign").parent().should("contain", "Optional");
-        cy.contains("0 of 3 required steps").should("exist");
+        // Talk to your agent, publish, connect a channel, choose who answers.
+        cy.contains("0 of 4 required steps").should("exist");
       });
 
       cy.createPublishedVoiceAgent(owner, `Answerer ${Date.now()}`).then((agent) => {
@@ -57,9 +60,10 @@ describe("Overview onboarding", () => {
     cy.apiRegister().then((owner) => {
       cy.loginSession("owner", { email: owner.email });
       cy.visitApp("/app");
+      cy.get('[data-cy="welcome-skip"]').click();
       cy.get('[data-cy="onboarding-dismiss"]').click();
       cy.get('[data-cy="onboarding-checklist"]').should("not.exist");
-      cy.get('[data-cy="overview-recommended"]').should("contain", "Publish a voice agent");
+      cy.get('[data-cy="overview-recommended"]').should("contain", "Talk to your agent").and("contain", "Publish your agent");
       cy.reload();
       cy.contains("Checking your session…").should("not.exist");
       cy.get('[data-cy="overview-today-count"]').should("be.visible");

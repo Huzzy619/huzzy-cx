@@ -7,6 +7,19 @@ export const DOCS_BASE =
   (typeof process !== "undefined" && process.env.NEXT_PUBLIC_DOCS_URL?.replace(/\/$/, "")) ||
   "/docs";
 
+/** True when NEXT_PUBLIC_DOCS_URL points at a hosted docs site (Mintlify). */
+export const DOCS_HOSTED = DOCS_BASE.startsWith("http");
+
+/**
+ * The live, generated API reference (django-ninja OpenAPI UI) until Mintlify renders the same
+ * OpenAPI document (ACT-54).
+ */
+export function apiReferenceUrl(): string {
+  if (DOCS_HOSTED) return docsUrl("api/reference");
+  const api = (typeof process !== "undefined" && process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "")) || "";
+  return api ? `${api}/api/v1/docs` : docsUrl("api/reference");
+}
+
 export function docsUrl(path = ""): string {
   const cleaned = path.replace(/^\//, "");
   return cleaned ? `${DOCS_BASE}/${cleaned}` : DOCS_BASE;
@@ -45,8 +58,8 @@ export const apiDocs = [
   },
   {
     title: "SDKs & examples",
-    description: "Client libraries and sample apps for common integrations.",
+    description: "Client libraries and sample apps. Not published yet; use the REST API and webhooks today.",
     href: docsUrl("sdks"),
-    tag: "SDK",
+    tag: "Coming soon",
   },
 ] as const;

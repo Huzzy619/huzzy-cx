@@ -2,9 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { SampleBadge, SampleBanner, SampleOffer } from "@/components/activation/sample";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { sampleMetrics, sampleSuperseded, showsSample, useOnboardingProfile } from "@/lib/activation";
 import { tenantApi } from "@/lib/api";
+import { useSessionStore } from "@/stores/session";
 import { formatDate, formatDuration, humanize } from "@/lib/format";
 import { PartialNotice } from "@/components/console/partial-notice";
 import { CHANNEL_LABEL, interactionSeconds, loadInteractionsWithTotal, type InteractionRow } from "@/lib/interactions";
@@ -24,6 +27,15 @@ export default function ReportsPage() {
   const [range, setRange] = useState<(typeof RANGES)[number]["key"]>("30");
   const [includeSim, setIncludeSim] = useState(false);
   const [total, setTotal] = useState(0);
+  const persona = useSessionStore((state) => state.principal?.persona);
+  const canManage = persona === "owner" || persona === "admin";
+  const { profile, reload: reloadProfile } = useOnboardingProfile(canManage);
+  const sample = sampleMetrics(profile);
+  const [reloadKey, setReloadKey] = useState(0);
+  const refresh = () => {
+    reloadProfile();
+    setReloadKey((n) => n + 1);
+  };
 
   useEffect(() => {
     loadInteractionsWithTotal()
@@ -33,13 +45,19 @@ export default function ReportsPage() {
       })
       .catch(() => setError("Could not load report data. Try again in a moment."))
       .finally(() => setLoading(false));
-  }, []);
+  }, [reloadKey]);
 
   const scoped = useMemo(() => {
     const days = RANGES.find((r) => r.key === range)?.days ?? 0;
     const since = days ? Date.now() - days * 86_400_000 : 0;
-    return rows.filter((row) => (includeSim || !row.is_simulation) && new Date(row.started_at ?? 0).getTime() >= since);
-  }, [rows, range, includeSim]);
+    // Sample mode shows only sample rows; otherwise sample rows never count (ACT-32).
+    return rows.filter(
+      (row) =>
+        Boolean(row.is_sample) === sample &&
+        (includeSim || !row.is_simulation) &&
+        new Date(row.started_at ?? 0).getTime() >= since,
+    );
+  }, [rows, range, includeSim, sample]);
 
   // Headline figures come from the server over the whole range (INS-10), never from one page of rows.
   const [server, setServer] = useState<{
@@ -52,7 +70,7 @@ export default function ReportsPage() {
     const days = RANGES.find((r) => r.key === range)?.days ?? 0;
     const to = new Date();
     const from = days ? new Date(to.getTime() - days * 86_400_000) : new Date("2000-01-01T00:00:00Z");
-    const qs = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), include_simulation: String(includeSim) });
+    const qs = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), include_simulation: String(includeSim), mode: sample ? "sample" : "real" });
     let cancelled = false;
     setServer(null);
     tenantApi<{ current: NonNullable<typeof server> }>(`/analytics/summary?${qs.toString()}`)
@@ -61,7 +79,7 @@ export default function ReportsPage() {
     return () => {
       cancelled = true;
     };
-  }, [range, includeSim]);
+  }, [range, includeSim, sample, reloadKey]);
   const stats = {
     total: server?.conversations ?? null,
     resolvedRate: server?.ai_resolved_rate ?? null,
@@ -159,24 +177,28 @@ export default function ReportsPage() {
           Include Simulation tests
         </label>
       </div>
+      {canManage && showsSample(profile) ? <SampleBanner onRemoved={refresh} autoOff={sampleSuperseded(profile)} /> : null}
       <PartialNotice shown={rows.length} total={total} hint="These figures cover only those conversations, whatever range you pick." />
       {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Conversations" value={stats.total === null ? "…" : String(stats.total)} />
-        <Stat label="AI resolved" value={stats.resolvedRate == null ? "—" : `${Math.round(stats.resolvedRate)}%`} hint="finished with no person, outcome resolved" />
-        <Stat label="Escalated to a person" value={stats.escalatedRate == null ? "—" : `${Math.round(stats.escalatedRate)}%`} hint="of finished conversations" />
-        <Stat label="Average duration" value={formatDuration(stats.avgDuration)} />
+        <Stat sample={sample} label="Conversations" value={stats.total === null ? "…" : String(stats.total)} />
+        <Stat sample={sample} label="AI resolved" value={stats.resolvedRate == null ? "—" : `${Math.round(stats.resolvedRate)}%`} hint="finished with no person, outcome resolved" />
+        <Stat sample={sample} label="Escalated to a person" value={stats.escalatedRate == null ? "—" : `${Math.round(stats.escalatedRate)}%`} hint="of finished conversations" />
+        <Stat sample={sample} label="Average duration" value={formatDuration(stats.avgDuration)} />
       </div>
 
       {!loading && stats.total === 0 ? (
-        <p className="text-muted-foreground rounded-xl border border-dashed p-6 text-sm">
-          Nothing in this period yet. Reports fill in as calls and chats finish.
-          {!includeSim ? " Simulation tests are hidden. Tick “Include Simulation tests” to see them." : ""}
-        </p>
+        <div className="space-y-3">
+          <p data-cy="reports-empty" className="text-muted-foreground rounded-xl border border-dashed p-6 text-sm">
+            Nothing in this period yet. Reports fill in as calls and chats finish.
+            {!includeSim ? " Simulation tests are hidden. Tick “Include Simulation tests” to see them." : ""}
+          </p>
+          {canManage && profile && profile.sample_count === 0 && !profile.has_real_conversations ? <SampleOffer onEnabled={refresh} /> : null}
+        </div>
       ) : (
         <>
           <section className="rounded-xl border p-4">
-            <h2 className="text-sm font-semibold">Conversations per day</h2>
+            <h2 className="flex items-center gap-2 text-sm font-semibold">Conversations per day {sample ? <SampleBadge /> : null}</h2>
             <div className="mt-4 flex h-40 items-end gap-1.5" role="img" aria-label={`Bar chart of conversations per day. ${daily.map((d) => `${d.label}: ${d.count}`).join(", ")}`}>
               {daily.map((day) => {
                 const max = Math.max(1, ...daily.map((d) => d.count));
@@ -191,8 +213,8 @@ export default function ReportsPage() {
             </div>
           </section>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Breakdown title="By channel" rows={byChannel} total={scoped.length} />
-            <Breakdown title="How they ended" rows={byOutcome} total={scoped.length} />
+            <Breakdown sample={sample} title="By channel" rows={byChannel} total={scoped.length} />
+            <Breakdown sample={sample} title="How they ended" rows={byOutcome} total={scoped.length} />
           </div>
         </>
       )}
@@ -200,10 +222,10 @@ export default function ReportsPage() {
   );
 }
 
-function Breakdown({ title, rows, total }: { title: string; rows: [string, number][]; total: number }) {
+function Breakdown({ title, rows, total, sample = false }: { title: string; rows: [string, number][]; total: number; sample?: boolean }) {
   return (
     <section className="rounded-xl border p-4">
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <h2 className="flex items-center gap-2 text-sm font-semibold">{title} {sample ? <SampleBadge /> : null}</h2>
       <ul className="mt-3 space-y-2.5">
         {rows.map(([label, count]) => (
           <li key={label} className="space-y-1">
@@ -221,10 +243,13 @@ function Breakdown({ title, rows, total }: { title: string; rows: [string, numbe
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Stat({ label, value, hint, sample = false }: { label: string; value: string; hint?: string; sample?: boolean }) {
   return (
     <div className="rounded-xl border p-4">
-      <p className="text-muted-foreground text-xs tracking-wide uppercase">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-muted-foreground text-xs tracking-wide uppercase">{label}</p>
+        {sample ? <SampleBadge /> : null}
+      </div>
       <p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p>
       {hint ? <p className="text-muted-foreground mt-1 text-xs">{hint}</p> : null}
     </div>

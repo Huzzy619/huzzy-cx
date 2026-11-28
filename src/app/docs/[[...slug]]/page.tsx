@@ -4,7 +4,7 @@ import Link from "next/link";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
-import { apiDocs, DOCS_BASE } from "@/lib/docs";
+import { apiDocs, apiReferenceUrl, DOCS_BASE } from "@/lib/docs";
 
 export const metadata = {
   title: "Documentation · Kora CX",
@@ -58,6 +58,16 @@ export default async function DocsPlaceholderPage({
             </>
           )}
         </p>
+
+        {!mintlifyReady && path === "api/reference" && apiReferenceUrl().startsWith("http") ? (
+          <p className="mt-6 text-sm">
+            The generated API reference is live now:{" "}
+            <a href={apiReferenceUrl()} className="text-brand font-semibold hover:underline" data-cy="docs-openapi-link">
+              open the interactive OpenAPI reference
+            </a>
+            .
+          </p>
+        ) : null}
 
         <div className="border-border mt-10 rounded-2xl border p-6">
           <div className="flex items-start gap-3">

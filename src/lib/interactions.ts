@@ -12,6 +12,8 @@ export type InteractionRow = {
   ended_at?: string | null;
   disposition_code?: string;
   is_simulation?: boolean;
+  /** Sample data (ACT-32): simulated rows shown with a Sample badge, never counted as real. */
+  is_sample?: boolean;
 };
 
 /** Newest first, so the most recent contact is always at the top. */

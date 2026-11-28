@@ -4,13 +4,18 @@ import { FleetHome } from "@/components/fleet/fleet-home";
 import {
   ArrowRight,
   Bot,
+  MessageSquareText,
   Megaphone,
   Phone,
   PhoneCall,
   UserPlus,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+
+import { SampleBanner, SampleOffer } from "@/components/activation/sample";
+import { WelcomeStep } from "@/components/activation/welcome-step";
 
 import { OnboardingJourney, type OnboardingStep } from "@/components/console/onboarding-journey";
 import { PageHeader } from "@/components/page-header";
@@ -18,7 +23,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { tenantPage } from "@/lib/api";
+import { createFromTemplate, sampleMetrics, sampleSuperseded, saveProfile, showsSample, useOnboardingProfile } from "@/lib/activation";
+import { ApiError, tenantPage } from "@/lib/api";
 import { formatDateTime, humanize } from "@/lib/format";
 import { CHANNEL_LABEL, loadInteractionsWithTotal, type InteractionRow } from "@/lib/interactions";
 import { overviewActions } from "@/lib/overview-actions";
@@ -71,6 +77,10 @@ export default function OverviewPage() {
   const [total, setTotal] = useState(0);
   const [interactionsError, setInteractionsError] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const router = useRouter();
+  const { profile, error: profileError, reload: reloadProfile, setProfile } = useOnboardingProfile(isOwner);
+  const [talkBusy, setTalkBusy] = useState(false);
+  const [talkError, setTalkError] = useState("");
 
   useEffect(() => {
     try {
@@ -121,10 +131,26 @@ export default function OverviewPage() {
     try {
       window.localStorage.setItem(dismissKey(principal?.organisationId), "1");
     } catch {
-      /* storage unavailable: dismissal lasts for this visit only */
+      /* storage unavailable: the server copy below still holds it */
     }
     setDismissed(true);
-  }, [principal?.organisationId]);
+    // FLEET-42: the dismissal follows the owner across devices.
+    void saveProfile({ checklist_dismissed: true }).then(setProfile).catch(() => undefined);
+  }, [principal?.organisationId, setProfile]);
+
+  // ACT-02: create the template agent (or reuse the first one) and open the studio's Try it panel.
+  const talkToAgent = useCallback(async () => {
+    setTalkBusy(true);
+    setTalkError("");
+    try {
+      const existing = setup.agents[0];
+      const agentId = existing ? existing.id : (await createFromTemplate(profile?.recommended_template || "blank")).agent_id;
+      router.push(`/app/designer/voice-agents/${agentId}?try=1`);
+    } catch (caught) {
+      setTalkError(caught instanceof ApiError ? caught.message : "Could not create your agent.");
+      setTalkBusy(false);
+    }
+  }, [profile?.recommended_template, router, setup.agents]);
 
   const realRows = rows.filter((row) => !row.is_simulation);
   const hasRealTraffic = realRows.length > 0;
@@ -134,23 +160,57 @@ export default function OverviewPage() {
     setup.trunks.some((t) => (t.did_records ?? []).some((d) => d.voice_agent_version_id || d.workflow_definition_id)) ||
     setup.channels.some((c) => c.workflow_definition_id);
   const focusAgent = setup.agents[0];
+  const goal = profile?.goal ?? "";
+  const wantsWhatsApp = goal === "whatsapp";
+
+  const talkStep: OnboardingStep = {
+    id: "talk",
+    title: "Talk to your agent",
+    description: focusAgent
+      ? "Open your agent and chat with it, or call it from the browser."
+      : "We create an agent from a template that fits your answers, then you chat with it or call it from the browser.",
+    href: focusAgent ? `/app/designer/voice-agents/${focusAgent.id}?try=1` : "/app/designer/voice-agents/templates",
+    done: Boolean(profile?.first_test_at) || hasPublishedAgent,
+    icon: MessageSquareText,
+    estimate: "~2 min",
+    action: () => void talkToAgent(),
+    busy: talkBusy,
+  };
+  const campaignStep: OnboardingStep = {
+    id: "campaign",
+    title: "Create a campaign",
+    description: "Launch an outbound calling programme.",
+    href: setup.campaigns.length ? "/app/designer/campaigns" : "/app/designer/campaigns/new",
+    done: setup.campaigns.length > 0,
+    icon: Megaphone,
+    optional: true,
+    estimate: "~5 min",
+  };
 
   const steps: OnboardingStep[] = [
+    // FLEET-44: the fastest path to value comes before infrastructure.
+    talkStep,
     {
       id: "agent",
-      title: "Publish a voice agent",
-      description: "Configure an assistant and publish it so it can take conversations.",
+      title: "Publish your agent",
+      description: "Review the prompt and tools, replace or confirm any mock-data tools, then publish.",
       href: focusAgent ? `/app/designer/voice-agents/${focusAgent.id}` : "/app/designer/voice-agents",
       done: hasPublishedAgent,
       icon: Bot,
+      estimate: "~3 min",
     },
+    // An outbound-first owner sees campaigns next; still optional (FLEET-40).
+    ...(goal === "outbound" ? [campaignStep] : []),
     {
       id: "channel",
-      title: "Connect a channel",
-      description: "Attach a phone number (SIP trunk or Twilio) or a WhatsApp number.",
-      href: "/app/settings/telephony",
+      title: wantsWhatsApp ? "Connect WhatsApp or a number" : "Connect a channel",
+      description: wantsWhatsApp
+        ? "Connect a WhatsApp Business number, or a phone number (SIP trunk or Twilio)."
+        : "Attach a phone number (SIP trunk or Twilio) or a WhatsApp number.",
+      href: wantsWhatsApp ? "/app/settings/messaging" : "/app/settings/telephony",
       done: hasChannel,
       icon: PhoneCall,
+      estimate: "~5 min",
     },
     {
       id: "route",
@@ -160,31 +220,32 @@ export default function OverviewPage() {
       href: "/app/settings/telephony",
       done: hasRoute,
       icon: Phone,
+      estimate: "~2 min",
     },
     {
       id: "team",
       title: "Invite the team",
       description: "Bring in agents and supervisors for escalations, approvals and quality reviews.",
-      note: "The Free plan includes 1 seat. Upgrade in Billing to invite teammates.",
+      // ACT-40: the seat limit is explained here, on the optional step, never as a blocker.
+      note: "The Free plan includes 1 seat. An owner can upgrade in Billing to invite teammates.",
       href: "/app/settings/team",
       done: setup.members.length > 1,
       icon: UserPlus,
       optional: true,
+      estimate: "~1 min",
     },
-    {
-      id: "campaign",
-      title: "Create a campaign",
-      description: "Launch an outbound calling programme.",
-      href: setup.campaigns.length ? "/app/designer/campaigns" : "/app/designer/campaigns/new",
-      done: setup.campaigns.length > 0,
-      icon: Megaphone,
-      optional: true,
-    },
+    ...(goal === "outbound" ? [] : [campaignStep]),
   ];
   const requiredDone = steps.filter((s) => !s.optional).every((s) => s.done);
-  const showChecklist = isOwner && !requiredDone && !hasRealTraffic && !dismissed;
+  const serverDismissed = Boolean(profile?.checklist_dismissed);
+  const showChecklist = isOwner && !requiredDone && !hasRealTraffic && !dismissed && !serverDismissed;
+  // Wait for the profile before choosing between welcome, checklist and fleet (no flash).
+  const profilePending = isOwner && !profile && !profileError;
+  const showWelcome = showChecklist && profile !== null && !profile.welcomed;
+  const sampleOn = isOwner && sampleMetrics(profile);
+  const canOfferSample = isOwner && profile !== null && profile.sample_count === 0 && !profile.has_real_conversations && !hasRealTraffic;
 
-  if (loading) {
+  if (loading || profilePending) {
     return (
       <div className="space-y-6">
         <PageHeader title={`Welcome, ${firstName}`} />
@@ -193,16 +254,36 @@ export default function OverviewPage() {
     );
   }
 
+  if (showWelcome) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title={`Welcome, ${firstName}`} />
+        <WelcomeStep firstName={firstName} onDone={setProfile} />
+      </div>
+    );
+  }
+
   if (showChecklist) {
     return (
       <div className="space-y-6">
         <PageHeader title={`Welcome, ${firstName}`} description="Finish the required steps once. After that, this page becomes your daily operations view." />
+        {talkError ? (
+          <p role="alert" className="text-critical text-sm">
+            {talkError}
+          </p>
+        ) : null}
         <OnboardingJourney
           title="Get your first agent answering"
-          description="Publish a voice agent, connect a channel, and choose who answers it. Team and campaigns are optional."
+          description="Talk to your agent first, then publish it, connect a channel and choose who answers. Team and campaigns are optional."
           steps={steps}
           onDismiss={dismiss}
         />
+        {!hasPublishedAgent ? <TemplateCard /> : null}
+        {showsSample(profile) ? (
+          <SampleBanner onRemoved={reloadProfile} autoOff={sampleSuperseded(profile)} />
+        ) : canOfferSample ? (
+          <SampleOffer onEnabled={reloadProfile} />
+        ) : null}
       </div>
     );
   }
@@ -241,7 +322,12 @@ export default function OverviewPage() {
         }
       />
 
-      {canSeeFleet ? <FleetHome /> : null}
+      {isOwner && showsSample(profile) ? (
+        <SampleBanner onRemoved={reloadProfile} autoOff={sampleSuperseded(profile)} />
+      ) : null}
+      {isOwner && !hasPublishedAgent ? <TemplateCard /> : null}
+      {canSeeFleet ? <FleetHome key={sampleOn ? "sample" : "real"} sample={sampleOn} /> : null}
+      {canOfferSample ? <SampleOffer onEnabled={reloadProfile} /> : null}
 
       <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_2fr]">
         <Card>
@@ -315,5 +401,26 @@ export default function OverviewPage() {
         </Card>
       ) : null}
     </div>
+  );
+}
+
+/** ACT-10: offered until the owner has published an agent. */
+function TemplateCard() {
+  return (
+    <Card data-cy="overview-try-template">
+      <CardHeader>
+        <CardTitle>Try a template agent</CardTitle>
+        <CardDescription>
+          Card block and unblock, delivery status, appointment booking, order status, or a blank agent. Each comes with five starter test scenarios.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/app/designer/voice-agents/templates">
+            Browse templates <ArrowRight size={14} />
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

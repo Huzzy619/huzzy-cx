@@ -10,6 +10,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, getOrganisationId, tenantApi, type OrganisationRecord } from "@/lib/api";
+import { SampleBanner, SampleOffer } from "@/components/activation/sample";
+import { showsSample, useOnboardingProfile, sampleSuperseded } from "@/lib/activation";
 import { useSessionStore } from "@/stores/session";
 
 export default function OrganisationPage() {
@@ -147,7 +149,36 @@ export default function OrganisationPage() {
           </Button>
         </CardContent>
       </Card>
+      {canManage ? <SampleDataCard /> : null}
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
     </main>
+  );
+}
+
+/** ACT-31: sample data can be removed in one click from Settings → Organisation. */
+function SampleDataCard() {
+  const { profile, error, reload } = useOnboardingProfile(true);
+  return (
+    <Card className="rounded-xl shadow-sm" data-cy="settings-sample-data">
+      <CardHeader>
+        <CardTitle>Sample data</CardTitle>
+        <CardDescription>
+          Simulated conversations that show what good looks like. They never count in real metrics, billing or exports.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {error ? (
+          <p className="text-critical text-sm">Couldn’t load the sample data status.</p>
+        ) : !profile ? (
+          <p className="text-muted-foreground text-sm">Loading…</p>
+        ) : showsSample(profile) ? (
+          <SampleBanner onRemoved={reload} autoOff={sampleSuperseded(profile)} />
+        ) : profile.has_real_conversations ? (
+          <p className="text-muted-foreground text-sm">No sample data. This workspace has real conversations, so sample data stays off.</p>
+        ) : (
+          <SampleOffer onEnabled={reload} />
+        )}
+      </CardContent>
+    </Card>
   );
 }

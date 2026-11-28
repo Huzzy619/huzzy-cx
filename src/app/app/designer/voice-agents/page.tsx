@@ -86,9 +86,14 @@ export default function VoiceAgentsPage() {
         eyebrow="Build & manage"
         description="Used directly on numbers and campaigns, or attached inside optional workflows."
         actions={
-          <Button variant="brand" size="sm" onClick={() => setOpen(true)}>
-            <Plus size={16} /> New voice agent
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" asChild data-cy="voice-agents-templates">
+              <Link href="/app/designer/voice-agents/templates">Start from a template</Link>
+            </Button>
+            <Button variant="brand" size="sm" onClick={() => setOpen(true)}>
+              <Plus size={16} /> New voice agent
+            </Button>
+          </div>
         }
       />
 

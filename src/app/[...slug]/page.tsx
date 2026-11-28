@@ -63,8 +63,8 @@ const pages = {
     intro:
       "Agents resolve work against your backends. Kora connects voice and messaging to the systems of record behind gated tools.",
     features: [
-      ["Customer systems", "Bring authoritative account context into agent tool calls.", Network],
-      ["Telephony & voice", "BYOC SIP and resilient delivery for African enterprise ops.", AudioLines],
+      ["Customer systems", "Connect an OpenAPI or MCP source; enabled tools bring account context into agent calls.", Network],
+      ["Telephony & voice", "Bring your own SIP trunk or Twilio numbers, and WhatsApp Business.", AudioLines],
       ["Your workflows", "Move information between approved systems, agents, and humans.", Workflow],
     ] as const,
   },
@@ -80,16 +80,17 @@ const pages = {
       ["Accountable outcomes", "Progress matters when teams can audit and stand behind every action.", ShieldCheck],
     ] as const,
   },
+  // ACT-53: factual statements only. The full policy and terms are published before paid traffic.
   "legal/privacy": {
     eyebrow: "LEGAL",
-    title: "Privacy matters.",
-    emphasis: "matters.",
+    title: "What we collect, plainly.",
+    emphasis: "plainly.",
     intro:
-      "This prototype does not transmit or retain form submissions. Privacy terms for a production service will be published before launch.",
+      "When you use the Contact or Book demo form we store your name, work email, company, role and message, email them to our sales team, and send you a confirmation. We use them only to answer your enquiry.",
     features: [
-      ["Purposeful data", "Production data handling will be documented transparently.", ShieldCheck],
-      ["Clear ownership", "The production experience will describe applicable data roles and controls.", Check],
-      ["Questions welcome", "Contact the Kora team to discuss privacy expectations.", Network],
+      ["Website enquiries", "Kept so we can reply and follow up. Ask us and we delete them.", ShieldCheck],
+      ["Workspace data", "Conversation records follow your workspace's retention setting and stay in your organisation.", Check],
+      ["Full policy", "Our complete privacy policy is being finalised. Contact us with any question in the meantime.", Network],
     ] as const,
   },
   "legal/terms": {
@@ -97,11 +98,11 @@ const pages = {
     title: "Clear terms. Clear expectations.",
     emphasis: "expectations.",
     intro:
-      "Production service terms are not yet available. This preview is illustrative and does not create a service relationship.",
+      "Public self-serve terms are being finalised. Until they are published, the terms for your workspace are the ones agreed with our team when you subscribe.",
     features: [
-      ["A prototype experience", "No API integrations or live customer services are connected.", Check],
-      ["No production account", "The console is a visual preview, not an authenticated service.", ShieldCheck],
-      ["Talk with us", "We can discuss the service model as the product takes shape.", Network],
+      ["Plans and prices", "Plan and seat prices come from our billing catalogue and are shown on the Pricing page.", Check],
+      ["Usage credits", "Conversations are paid from prepaid credits at the published rates.", ShieldCheck],
+      ["Talk with us", "Ask for the current agreement before you subscribe.", Network],
     ] as const,
   },
   "legal/security": {
@@ -109,11 +110,11 @@ const pages = {
     title: "Security is a conversation, not a badge.",
     emphasis: "not a badge.",
     intro:
-      "We describe capabilities factually and work with each organisation to understand their requirements. This prototype makes no certification claims.",
+      "We describe the controls that exist in the product today and make no certification claims.",
     features: [
-      ["Talk controls", "Discuss deployment scope, access, and operational requirements.", ShieldCheck],
-      ["Know the boundaries", "Production controls will be documented before launch.", Check],
-      ["Build with care", "Security needs to be part of system design from the beginning.", Network],
+      ["Access", "Two-factor sign-in, role-based permissions per workspace, and per-organisation data isolation.", ShieldCheck],
+      ["Control", "Tools run only from an allowlist; high-risk actions wait for a person to approve them.", Check],
+      ["Evidence", "An audit trail of security and operational events, and a retention setting per workspace.", Network],
     ] as const,
   },
 } as const;
