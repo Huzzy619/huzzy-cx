@@ -1,3 +1,5 @@
+export {};
+
 // S20 DAG-41: diff before publish lists the changed step and its changed fields.
 
 const line = {

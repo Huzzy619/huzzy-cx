@@ -1,3 +1,5 @@
+export {};
+
 // S20 DAG-30/31: a published version is read-only; "Create draft from vN" makes it editable and the switcher shows both.
 
 const line = (outcome: string) => ({

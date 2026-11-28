@@ -1,3 +1,5 @@
+export {};
+
 // S20 DAG-22/51: an unlabelled branch is an error that blocks Publish; label it on the line to clear it.
 
 describe("Workflow edge labels", () => {

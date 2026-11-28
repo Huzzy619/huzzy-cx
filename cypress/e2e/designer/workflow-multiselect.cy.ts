@@ -1,3 +1,5 @@
+export {};
+
 // S20 DAG-21: marquee selects several steps; copy/paste and undo work on the group.
 
 const node = (id: string, kind: string, label: string, x: number) => ({

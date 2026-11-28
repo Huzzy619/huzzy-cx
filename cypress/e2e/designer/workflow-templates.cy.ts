@@ -1,3 +1,5 @@
+export {};
+
 // S20 DAG-25/26: New workflow opens a template picker; nothing is created until you confirm.
 
 describe("Workflow templates", () => {
