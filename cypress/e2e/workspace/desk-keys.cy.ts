@@ -1,6 +1,9 @@
 // S17 · INT-12/15/16/18: dock keys work without the mouse, and never fire while typing.
 
 describe("Desk · keyboard", () => {
+  // S21: below 1280 px Tools & wrap-up is a sheet; this spec is about keys on the full layout.
+  beforeEach(() => cy.viewport(1400, 900));
+
   it("Shift+T opens transfer, Shift+M toggles mute, Shift+E ends the call; typing in notes doesn't trigger them", () => {
     cy.loginSession("agent").then((agent) => {
       cy.visitApp("/app/workspace/omnichannel");

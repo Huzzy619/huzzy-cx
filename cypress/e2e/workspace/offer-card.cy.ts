@@ -6,6 +6,9 @@ const available = () => {
 };
 
 describe("Desk · offer card", () => {
+  // S21: below 1280 px Zone 1 collapses to a summary strip; this spec checks the full identity rail.
+  beforeEach(() => cy.viewport(1400, 900));
+
   it("before accept the card shows why the AI handed over, what it did, ID&V state and a countdown", () => {
     cy.loginSession("agent").then((agent) => {
       cy.visitApp("/app/workspace/omnichannel");

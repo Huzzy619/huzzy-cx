@@ -394,7 +394,7 @@ profile, _ = AgentProfile.objects.get_or_create(
 centre = ContactCentre.objects.filter(organisation=org).first()
 if centre is None:
     centre = ContactCentre.objects.create(organisation=org, name="E2E Centre", timezone="Africa/Lagos")
-queue = Queue.objects.filter(contact_centre=centre).first()
+queue = Queue.objects.filter(contact_centre=centre).order_by("created_at").first()
 if queue is None:
     queue = Queue.objects.create(organisation=org, contact_centre=centre, name="E2E Queue")
 # Reuse the customer so several offers in one org do not collide on the phone identifier.
@@ -511,7 +511,7 @@ user = User.objects.get(email__iexact=${JSON.stringify(initiatorEmail)})
 centre = ContactCentre.objects.filter(organisation=org).first() or ContactCentre.objects.create(
     organisation=org, name="E2E Centre", timezone="Africa/Lagos"
 )
-queue = Queue.objects.filter(contact_centre=centre).first() or Queue.objects.create(
+queue = Queue.objects.filter(contact_centre=centre).order_by("created_at").first() or Queue.objects.create(
     organisation=org, contact_centre=centre, name="E2E Queue"
 )
 customer = Customer.objects.create(
@@ -587,7 +587,7 @@ org = Organisation.objects.get(pk=${JSON.stringify(organisationId)})
 centre = ContactCentre.objects.filter(organisation=org).first() or ContactCentre.objects.create(
     organisation=org, name="E2E Centre", timezone="Africa/Lagos"
 )
-queue = Queue.objects.filter(contact_centre=centre).first() or Queue.objects.create(
+queue = Queue.objects.filter(contact_centre=centre).order_by("created_at").first() or Queue.objects.create(
     organisation=org, contact_centre=centre, name="E2E Queue"
 )
 customer, _ = Customer.objects.get_or_create(
