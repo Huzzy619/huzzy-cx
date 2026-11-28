@@ -153,14 +153,16 @@ export default function InteractionPage() {
     setBusy(true);
     setError("");
     try {
-      await tenantApi(`/voice-agents/${agentId}/scenarios/derive`, {
+      // INS-34 / STUDIO-30: a suite scenario, PII-masked by the API before it is stored.
+      const created = await tenantApi<{ name: string }>(`/voice-agents/${agentId}/suite/scenarios/derive`, {
         method: "POST",
         body: JSON.stringify({
           interaction_id: params.id,
-          name: `From ${params.id.slice(0, 8)}`,
+          name: `From conversation ${params.id.slice(0, 8)}`,
         }),
       });
-      setToast("Scenario group saved on the selected voice agent.");
+      const agentName = agents.find((agent) => agent.id === agentId)?.name ?? "the voice agent";
+      setToast(`Added “${created.name}” to ${agentName}’s test suite.`);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not save scenario.");
     } finally {
@@ -315,8 +317,8 @@ export default function InteractionPage() {
               </option>
             ))}
           </select>
-          <Button disabled={busy || !agentId} size="sm" onClick={() => void saveAsScenario()}>
-            Save as test scenario
+          <Button data-cy="add-to-suite" disabled={busy || !agentId} size="sm" onClick={() => void saveAsScenario()}>
+            Add to test suite
           </Button>
         </div>
       </section>

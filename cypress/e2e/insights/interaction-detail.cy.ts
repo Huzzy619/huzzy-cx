@@ -13,7 +13,7 @@ describe("Interaction detail", () => {
         // Raw backend enum values must not leak.
         cy.contains("not_applicable").should("not.exist");
         cy.contains("Turn this into a test").should("be.visible");
-        cy.contains("button", /Save as test scenario/i).should("exist");
+        cy.contains("button", /Add to test suite/i).should("exist");
         cy.contains(/No transcript yet/i).should("be.visible");
 
         cy.contains("a", /View customer/i).click();

@@ -68,8 +68,10 @@ export type InteractionContext = {
 export type TimelineEvent = {
   id: string;
   at: number;
-  kind: "system" | "ai" | "tool";
+  kind: "system" | "ai" | "tool" | "caller" | "agent";
   text: string;
+  /** Tool inputs and outputs, shown under the step (studio Try it). */
+  detail?: string;
 };
 
 /** Outcomes an agent can record. "resolved" / "escalated" feed Reports. */

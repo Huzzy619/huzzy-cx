@@ -11,12 +11,20 @@ const API_COMPOSE_DIR =
 const API_WORKTREE = process.env.CYPRESS_API_WORKTREE || "";
 const API_CONTAINER = process.env.CYPRESS_API_CONTAINER || "huzzy-cx-api";
 
+// CYPRESS_API_DIR runs the shell from a local API checkout (a worktree with models the
+// container's code does not have yet) instead of docker exec.
+const LOCAL_API_DIR = process.env.CYPRESS_API_DIR;
+
 function djangoShell(script: string): string {
+  const [command, args] = LOCAL_API_DIR
+    ? ["uv", ["run", "python", "manage.py", "shell", "-c", script]]
+    : ["docker", ["exec", API_CONTAINER, "python", "manage.py", "shell", "-c", script]];
   const output = execFileSync(
-    "docker",
-    ["exec", API_CONTAINER, "python", "manage.py", "shell", "-c", script],
+    command as string,
+    args as string[],
     {
-      cwd: API_COMPOSE_DIR,
+      cwd: LOCAL_API_DIR || API_COMPOSE_DIR,
+      env: LOCAL_API_DIR ? { ...process.env, DB_CONN_MAX_AGE: "0", VIRTUAL_ENV: "" } : process.env,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 10 * 1024 * 1024,
@@ -760,6 +768,64 @@ print(row.status)
   return lastLine(djangoShell(script));
 }
 
+/** S30 performance: real (non-simulation) conversations handled by an agent's live version. */
+function seedAgentConversations({ agentId, resolved = 2, abandoned = 1, transcript = "" }: { agentId: string; resolved?: number; abandoned?: number; transcript?: string }) {
+  const script = `
+import json, uuid
+from datetime import timedelta
+from django.utils import timezone
+from apps.contact_centres.models import Queue
+from apps.interactions.models import Interaction
+from apps.voice_agents.models import VoiceAgent, VoiceSession
+agent = VoiceAgent.objects.select_related("active_version").get(pk=${JSON.stringify(agentId)})
+queue = Queue.objects.filter(contact_centre=agent.contact_centre).first() or Queue.objects.create(
+    organisation_id=agent.organisation_id, contact_centre=agent.contact_centre, name="E2E Queue"
+)
+started = timezone.now() - timedelta(hours=2)
+ids = []
+for status, n in (("completed", ${Number(resolved)}), ("abandoned", ${Number(abandoned)})):
+    for _ in range(n):
+        row = Interaction.objects.create(
+            organisation_id=agent.organisation_id, contact_centre=agent.contact_centre, queue=queue,
+            channel=Interaction.Channel.VOICE, direction=Interaction.Direction.INBOUND, status=status,
+            is_simulation=False, started_at=started, answered_at=started, ended_at=started + timedelta(seconds=90),
+        )
+        VoiceSession.objects.create(
+            organisation_id=agent.organisation_id, interaction=row, voice_agent_version=agent.active_version,
+            status="ended", room_name="e2e-" + uuid.uuid4().hex,
+        )
+        if ${JSON.stringify(transcript)}:
+            from apps.interactions.models import InteractionEvent
+            InteractionEvent.objects.create(
+                organisation_id=agent.organisation_id, interaction=row, event_type="transcript.line",
+                source_event_id="e2e-" + uuid.uuid4().hex, occurred_at=started,
+                payload={"speaker": "customer", "text": ${JSON.stringify(transcript)}},
+            )
+        ids.append(str(row.id))
+print(json.dumps(ids))
+`;
+  return parseJson(djangoShell(script));
+}
+
+/** S31 allowance: this month's included text runs used, and the credit balance. */
+function setSuiteUsage({ organisationId, textRuns, credits }: { organisationId: string; textRuns: number; credits?: number }) {
+  const script = `
+from apps.billing.models import OrgCreditWallet
+from apps.voice_agents.models import WorkspaceUsageCounter
+from apps.voice_agents.services.suites import current_month
+WorkspaceUsageCounter.objects.update_or_create(
+    organisation_id=${JSON.stringify(organisationId)}, month=current_month(), defaults={"text_runs": ${Number(textRuns)}}
+)
+credits = ${credits === undefined ? "None" : Number(credits)}
+if credits is not None:
+    wallet, _ = OrgCreditWallet.objects.get_or_create(organisation_id=${JSON.stringify(organisationId)})
+    wallet.balance = credits
+    wallet.save(update_fields=["balance", "updated_at"])
+print("ok")
+`;
+  return lastLine(djangoShell(script));
+}
+
 export default defineConfig({
   e2e: {
     baseUrl: "http://localhost:3000",
@@ -780,6 +846,12 @@ export default defineConfig({
     },
     setupNodeEvents(on, config) {
       on("task", {
+        "db:seedAgentConversations"(args: { agentId: string; resolved?: number; abandoned?: number; transcript?: string }) {
+          return seedAgentConversations(args);
+        },
+        "db:setSuiteUsage"(args: { organisationId: string; textRuns: number; credits?: number }) {
+          return setSuiteUsage(args);
+        },
         "db:latestOtp"(args: OtpArgs) {
           return issueKnownOtp(args);
         },
