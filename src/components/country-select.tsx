@@ -81,7 +81,7 @@ export function CountrySelect({
               <span>{flagOf(item.code)}</span>
               <span className="min-w-0 flex-1 truncate">{item.name}</span>
               <span className="text-muted-foreground text-xs">{item.dial}</span>
-              {item.code === value && <Check size={14} className="text-brand" />}
+              {item.code === value && <Check size={14} className="text-brand-text" />}
             </button>
           ))}
           {filtered.length === 0 && (

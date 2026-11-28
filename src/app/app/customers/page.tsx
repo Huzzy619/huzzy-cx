@@ -1,55 +1,51 @@
 "use client";
 
 import { Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import { ListShell } from "@/components/console/list-shell";
 import { PageHeader } from "@/components/page-header";
-import { tenantPage } from "@/lib/api";
+import { tenantPageWithTotal } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
-import { loadInteractions, type InteractionRow } from "@/lib/interactions";
+import type { InteractionRow } from "@/lib/interactions";
+import { useServerList } from "@/lib/use-server-list";
 
 type Customer = { id: string; display_name: string; external_reference: string };
+type Stat = { count: number; last: string | null };
 
 export default function CustomersPage() {
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [interactions, setInteractions] = useState<InteractionRow[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    Promise.all([
-      tenantPage<Customer>("/customers?page_size=100"),
-      loadInteractions().catch(() => [] as InteractionRow[]),
-    ])
-      .then(([c, i]) => {
-        setCustomers(c);
-        setInteractions(i);
-      })
-      .catch(() => setError("Could not load customers. Try again in a moment."))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const stats = useMemo(() => {
-    const map = new Map<string, { count: number; last: string | null }>();
-    for (const row of interactions) {
-      const id = row.customer?.id;
-      if (!id) continue;
-      const entry = map.get(id) ?? { count: 0, last: null };
-      entry.count += 1;
-      if (!entry.last || (row.started_at && row.started_at > entry.last)) entry.last = row.started_at ?? entry.last;
-      map.set(id, entry);
-    }
-    return map;
-  }, [interactions]);
-
-  const rows = useMemo(
-    () =>
-      [...customers].sort(
-        (a, b) => (stats.get(b.id)?.last ?? "").localeCompare(stats.get(a.id)?.last ?? ""),
-      ),
-    [customers, stats],
+  return (
+    <Suspense>
+      <CustomersList />
+    </Suspense>
   );
+}
+
+function CustomersList() {
+  const list = useServerList<Customer>("/customers", {
+    pageSize: 25,
+    searchParam: "q",
+    errorMessage: "Could not load customers. Try again in a moment.",
+  });
+  const [stats, setStats] = useState<Map<string, Stat>>(new Map());
+
+  // Exact per-customer figures for the visible page: the server's count and newest conversation.
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(
+      list.rows.map((customer) =>
+        tenantPageWithTotal<InteractionRow>(`/interactions?customer_id=${encodeURIComponent(customer.id)}&page_size=1`)
+          .then(({ items, total }) => [customer.id, { count: total, last: items[0]?.started_at ?? null }] as const)
+          .catch(() => null),
+      ),
+    ).then((entries) => {
+      if (cancelled) return;
+      setStats(new Map(entries.filter((entry): entry is readonly [string, Stat] => entry !== null)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [list.rows]);
 
   return (
     <main className="space-y-6">
@@ -59,11 +55,21 @@ export default function CustomersPage() {
         description="People who have contacted you. A customer record is created automatically the first time a known caller or contact reaches a channel, and links to every conversation they have had."
       />
       <ListShell
-        rows={rows}
-        loading={loading}
-        error={error}
+        rows={list.rows}
+        loading={list.loading}
+        error={list.error}
+        server={{
+          total: list.total,
+          page: list.page,
+          pageSize: list.pageSize,
+          query: list.query,
+          onPageChange: list.setPage,
+          onQueryChange: list.setQuery,
+          noun: list.total === 1 ? "customer" : "customers",
+          searchesServer: true,
+        }}
         rowHref={(row) => `/app/customers/${row.id}`}
-        searchPlaceholder="Search by name or reference…"
+        searchPlaceholder="Search customers by name…"
         emptyTitle="No customers yet"
         emptyDescription="Customers appear after your first call or chat. Connect a number under Settings → Telephony, bind a voice agent to it, then place a test call."
         columns={[
@@ -83,7 +89,7 @@ export default function CustomersPage() {
           {
             key: "count",
             header: "Interactions",
-            cell: (row) => <span className="tabular-nums">{stats.get(row.id)?.count ?? 0}</span>,
+            cell: (row) => <span className="tabular-nums">{stats.get(row.id)?.count ?? "—"}</span>,
           },
           {
             key: "last",

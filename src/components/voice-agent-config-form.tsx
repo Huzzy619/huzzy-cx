@@ -557,7 +557,7 @@ function PipelineLayerFields({
         ) : null}
       </div>
       {!value.provider ? (
-        <p className="text-muted-foreground text-[11px]">
+        <p className="text-muted-foreground text-2xs">
           Using platform default for {layer}.
         </p>
       ) : null}
@@ -782,7 +782,7 @@ export function VoiceAgentConfigForm({
                   />
                   <span className="min-w-0">
                     <span className="font-mono text-xs">{tool.name}</span>
-                    <span className="text-muted-foreground mt-0.5 flex flex-wrap gap-1.5 text-[11px]">
+                    <span className="text-muted-foreground mt-0.5 flex flex-wrap gap-1.5 text-2xs">
                       <span>{tool.action_tier || "read"}</span>
                       {tool.requires_idv ? <span>ID&amp;V</span> : null}
                       {tool.action_tier === "high_risk" && tool.hra_code ? (

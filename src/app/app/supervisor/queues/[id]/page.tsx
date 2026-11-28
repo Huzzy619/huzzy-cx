@@ -1,5 +1,6 @@
 "use client";
 
+import { enumLabel } from "@/lib/labels";
 import { ArrowLeft, ListOrdered } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -74,7 +75,7 @@ export default function QueueDetailPage() {
           <PageHeader
             title={queue.name}
             eyebrow="Queue"
-            description={`${queue.centre} · ${queue.routing_strategy}`}
+            description={`${queue.centre} · ${enumLabel("routingStrategy", queue.routing_strategy)}`}
             actions={
               <Badge variant="outline">{queue.is_active ? "Active" : "Inactive"}</Badge>
             }
@@ -92,7 +93,7 @@ export default function QueueDetailPage() {
               </div>
               <div className="flex justify-between gap-3 border-b pb-2 sm:block sm:border-0 sm:pb-0">
                 <span className="text-muted-foreground">Routing</span>
-                <p className="font-medium">{queue.routing_strategy}</p>
+                <p className="font-medium">{enumLabel("routingStrategy", queue.routing_strategy)}</p>
               </div>
               <div className="flex justify-between gap-3 border-b pb-2 sm:block sm:border-0 sm:pb-0">
                 <span className="text-muted-foreground">Max wait</span>

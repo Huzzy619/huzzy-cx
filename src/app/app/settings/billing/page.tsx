@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/select";
 import { ApiError, api, tenantApi, tenantPage } from "@/lib/api";
 import { BillingPlan, formatBillingAmount } from "@/lib/billing";
-import { humanize } from "@/lib/format";
+import { formatDate, getWorkspaceTimeZone, humanize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useSessionStore } from "@/stores/session";
 
@@ -112,6 +112,7 @@ function formatLedgerDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString(undefined, {
+    timeZone: getWorkspaceTimeZone(),
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -429,17 +430,17 @@ export default function BillingPage() {
         description="Manage your subscription and prepaid usage credits."
       />
 
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
       {notice ? (
         <p
           role="status"
-          className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900"
+          className="rounded-xl border border-info/40 bg-info-bg px-3 py-2 text-sm text-info"
         >
           {notice}
         </p>
       ) : null}
 
-      <section className="rounded-2xl border bg-card p-5 shadow-sm">
+      <section className="rounded-xl border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold">Plan & subscription</h2>
@@ -476,7 +477,7 @@ export default function BillingPage() {
             <p className="text-muted-foreground text-xs">Period ends</p>
             <p className="mt-1 font-semibold">
               {subscription?.current_period_ends_at
-                ? new Date(subscription.current_period_ends_at).toLocaleDateString()
+                ? formatDate(subscription.current_period_ends_at)
                 : "—"}
             </p>
           </div>
@@ -493,13 +494,13 @@ export default function BillingPage() {
         </div>
 
         {subscription?.pending_change ? (
-          <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <div className="mt-4 rounded-xl border border-degraded/40 bg-degraded-bg p-3 text-sm text-degraded">
             <p className="font-semibold">
-              {subscription.pending_change.plan_name} · {subscription.pending_change.status}
+              {subscription.pending_change.plan_name} · {humanize(subscription.pending_change.status)}
             </p>
             <p className="mt-1">
               {subscription.pending_change.effective_at
-                ? `Effective ${new Date(subscription.pending_change.effective_at).toLocaleDateString()}.`
+                ? `Effective ${formatDate(subscription.pending_change.effective_at)}.`
                 : "Waiting for billing confirmation."}
             </p>
           </div>
@@ -508,20 +509,20 @@ export default function BillingPage() {
         {subscription?.cancel_at_period_end ? (
           <p
             role="status"
-            className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+            className="mt-4 rounded-xl border border-degraded/40 bg-degraded-bg p-3 text-sm text-degraded"
           >
             Cancellation is scheduled for the end of the current billing period.
           </p>
         ) : null}
 
-        {planError ? <p role="alert" className="mt-4 text-sm text-red-600">{planError}</p> : null}
+        {planError ? <p role="alert" className="mt-4 text-sm text-critical">{planError}</p> : null}
         {subscriptionError ? (
-          <p role="alert" className="mt-4 text-sm text-red-600">
+          <p role="alert" className="mt-4 text-sm text-critical">
             {subscriptionError}
           </p>
         ) : null}
-        {planNotice ? <p role="status" className="mt-4 text-sm text-green-700">{planNotice}</p> : null}
-        {catalogError ? <p role="alert" className="mt-4 text-sm text-red-600">{catalogError}</p> : null}
+        {planNotice ? <p role="status" className="mt-4 text-sm text-verified">{planNotice}</p> : null}
+        {catalogError ? <p role="alert" className="mt-4 text-sm text-critical">{catalogError}</p> : null}
 
         {subscription?.checkout_url ? (
           <div className="mt-4 rounded-xl border bg-muted/40 p-4 text-sm">
@@ -586,7 +587,7 @@ export default function BillingPage() {
                     disabled={planBusy}
                     onClick={() => setSelectedPlanCode(plan.code)}
                     className={cn(
-                      "rounded-2xl border p-4 text-left transition-colors",
+                      "rounded-xl border p-4 text-left transition-colors",
                       isSelected
                         ? "border-brand/50 bg-brand/5 ring-brand/20 ring-2"
                         : "hover:bg-muted/40",
@@ -601,7 +602,7 @@ export default function BillingPage() {
                       </div>
                       {isCurrent ? <Badge variant="secondary">Current</Badge> : null}
                       {isSelected && !isCurrent ? (
-                        <span className="bg-brand text-primary grid size-6 place-items-center rounded-full">
+                        <span className="bg-brand text-on-brand grid size-6 place-items-center rounded-full">
                           <Check size={14} />
                         </span>
                       ) : null}
@@ -619,7 +620,7 @@ export default function BillingPage() {
                     <ul className="mt-4 space-y-1.5">
                       {plan.features.slice(0, 4).map((feature) => (
                         <li key={feature} className="flex items-start gap-2 text-sm">
-                          <Check size={14} className="text-brand mt-0.5 shrink-0" />
+                          <Check size={14} className="text-brand-text mt-0.5 shrink-0" />
                           <span>{feature}</span>
                         </li>
                       ))}
@@ -686,7 +687,7 @@ export default function BillingPage() {
         ) : null}
       </section>
 
-      <section className="rounded-2xl border bg-card p-5 shadow-sm">
+      <section className="rounded-xl border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold">Usage credits</h2>
@@ -797,7 +798,7 @@ export default function BillingPage() {
                         setPresetAmount(amount);
                       }}
                       className={cn(
-                        "rounded-2xl border p-4 text-left transition-colors",
+                        "rounded-xl border p-4 text-left transition-colors",
                         selected
                           ? "border-brand/50 bg-brand/5 ring-brand/20 ring-2"
                           : "hover:bg-muted/40",
@@ -817,7 +818,7 @@ export default function BillingPage() {
 
               <div
                 className={cn(
-                  "w-full rounded-2xl border p-4 transition-colors",
+                  "w-full rounded-xl border p-4 transition-colors",
                   topUpMode === "custom"
                     ? "border-brand/50 bg-brand/5 ring-brand/20 ring-2"
                     : "hover:bg-muted/40",
@@ -861,7 +862,7 @@ export default function BillingPage() {
               </div>
 
               {!topUpValid && topUpMode === "custom" && customAmount.trim() ? (
-                <p role="alert" className="text-sm text-red-600">
+                <p role="alert" className="text-sm text-critical">
                   Enter a whole number between {MIN_TOP_UP.toLocaleString()} and{" "}
                   {MAX_TOP_UP.toLocaleString()}.
                 </p>
@@ -962,8 +963,8 @@ export default function BillingPage() {
                   variant="outline"
                   className={cn(
                     "gap-1 capitalize",
-                    row.direction === "credit" && "border-emerald-200 text-emerald-700",
-                    row.direction === "debit" && "border-rose-200 text-rose-700",
+                    row.direction === "credit" && "border-verified/40 text-verified",
+                    row.direction === "debit" && "border-critical/40 text-critical",
                   )}
                 >
                   {row.direction === "credit" ? (
@@ -988,8 +989,8 @@ export default function BillingPage() {
                 <span
                   className={cn(
                     "font-medium tabular-nums",
-                    row.delta > 0 && "text-emerald-700",
-                    row.delta < 0 && "text-rose-700",
+                    row.delta > 0 && "text-verified",
+                    row.delta < 0 && "text-critical",
                   )}
                 >
                   {formatDelta(row.delta)}
@@ -1013,7 +1014,7 @@ export default function BillingPage() {
         title="Cancel your subscription?"
         description={
           subscription?.current_period_ends_at
-            ? `Your plan stays active until ${new Date(subscription.current_period_ends_at).toLocaleDateString()}, then your workspace moves to the Free plan.`
+            ? `Your plan stays active until ${formatDate(subscription.current_period_ends_at)}, then your workspace moves to the Free plan.`
             : "Your plan stays active until the end of the current billing period, then moves to the Free plan."
         }
         consequence="After that date you lose paid seats and any Business-only features (such as API keys and webhooks). You can resubscribe at any time."

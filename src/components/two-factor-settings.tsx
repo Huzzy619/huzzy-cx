@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate } from "@/lib/format";
 import { Fingerprint, KeyRound, Mail, MessageSquare, Pencil, Star, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -35,8 +36,6 @@ const ICONS: Record<MfaMethod, typeof KeyRound> = {
   passkey: Fingerprint,
 };
 
-const formatDate = (value: string) =>
-  new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 type Dialogs =
   | { kind: "add"; method: MfaMethod }
@@ -157,7 +156,7 @@ export function TwoFactorSettings({ onNotice }: { onNotice: (message: string) =>
           </ul>
         ) : null}
 
-        {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        {error ? <p className="text-sm text-critical">{error}</p> : null}
 
         <div className="flex flex-wrap gap-2">
           {available.map((method) => {
@@ -254,7 +253,7 @@ function AddFactor({
             <Label htmlFor="passkey-name">Name</Label>
             <Input id="passkey-name" value={name} onChange={(event) => setName(event.target.value)} />
           </div>
-          {error ? <p className="text-sm text-red-600">{error}</p> : null}
+          {error ? <p className="text-sm text-critical">{error}</p> : null}
           <Button className="w-full" onClick={() => void addPasskey()} disabled={busy}>
             <Fingerprint size={15} /> {busy ? "Waiting for device…" : "Create passkey"}
           </Button>
@@ -315,12 +314,12 @@ function RemoveFactor({
         )}
         <button
           type="button"
-          className="text-brand text-xs font-semibold hover:underline"
+          className="text-brand-text text-xs font-semibold hover:underline"
           onClick={() => setMode(mode === "password" ? "code" : "password")}
         >
           {mode === "password" ? "Use an authenticator code instead" : "Use my password instead"}
         </button>
-        {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        {error ? <p className="text-sm text-critical">{error}</p> : null}
         <Button
           variant="destructive"
           className="w-full"
@@ -355,7 +354,7 @@ function RenamePasskey({ factor, onDone }: { factor: MfaFactor; onDone: () => vo
       </DialogHeader>
       <div className="space-y-3">
         <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={64} />
-        {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        {error ? <p className="text-sm text-critical">{error}</p> : null}
         <Button className="w-full" disabled={!name.trim()} onClick={() => void save()}>
           Save
         </Button>

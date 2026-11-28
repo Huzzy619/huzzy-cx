@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTime, humanize } from "@/lib/format";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -137,7 +138,7 @@ export default function VoiceAgentDetailPage() {
   }, [apiConfig, agent, params.id, checklistRetry]);
 
   function pushDebug(line: string) {
-    setDebug((rows) => [`${new Date().toLocaleTimeString()} · ${line}`, ...rows].slice(0, 20));
+    setDebug((rows) => [`${formatTime(new Date())} · ${line}`, ...rows].slice(0, 20));
   }
 
   async function improvePrompt() {
@@ -340,7 +341,7 @@ export default function VoiceAgentDetailPage() {
         actions={
           agent ? (
             <div className="flex flex-col items-end gap-1">
-              <Badge variant="outline">{agent.status}</Badge>
+              <Badge variant="outline">{humanize(agent.status)}</Badge>
               <span className="text-muted-foreground max-w-64 break-all text-right text-xs">
                 {draftVersionId ? `Version ID: ${draftVersionId}` : "No version saved yet"}
               </span>
@@ -350,7 +351,7 @@ export default function VoiceAgentDetailPage() {
       />
 
       {checklist && !checklist.ready ? (
-        <div className="rounded-2xl border bg-card p-4 shadow-sm">
+        <div className="rounded-xl border bg-card p-4 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-sm font-semibold">What&apos;s next before publish</p>
@@ -373,9 +374,9 @@ export default function VoiceAgentDetailPage() {
             {checklist.required.map((item) => (
               <li key={item.key} className="flex items-center gap-2">
                 {item.ok ? (
-                  <Check size={14} className="text-emerald-600" />
+                  <Check size={14} className="text-verified" />
                 ) : (
-                  <Circle size={14} className="text-red-600" />
+                  <Circle size={14} className="text-critical" />
                 )}
                 <span className={item.ok ? "text-muted-foreground" : "text-foreground"}>
                   {item.label}
@@ -384,7 +385,7 @@ export default function VoiceAgentDetailPage() {
             ))}
             {checklist.warnings.map((item) => (
               <li key={item.key} className="text-muted-foreground flex items-center gap-2">
-                <Circle size={14} className={item.ok ? "text-muted-foreground" : "text-amber-600"} />
+                <Circle size={14} className={item.ok ? "text-muted-foreground" : "text-degraded"} />
                 {item.label}
               </li>
             ))}
@@ -397,7 +398,7 @@ export default function VoiceAgentDetailPage() {
         </div>
       ) : null}
 
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
 
       <Tabs
         value={tab}
@@ -430,7 +431,7 @@ export default function VoiceAgentDetailPage() {
             <p className="text-muted-foreground text-sm">Checking publish requirements…</p>
           ) : null}
           {checklistError ? (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" className="text-sm text-critical">
               {checklistError}
             </p>
           ) : null}
@@ -526,19 +527,20 @@ export default function VoiceAgentDetailPage() {
                     ) : null}
                     {[...chatMessages, ...(chatPending ? [{ role: "user", content: chatPending }] : [])].map((row, index) => (
                       <div key={`${row.role}-${index}`} className={row.role === "user" ? "flex justify-end" : "flex justify-start"}>
-                        <p className={`max-w-[85%] rounded-2xl px-3 py-2 ${row.role === "user" ? "bg-primary text-primary-foreground" : "bg-card border"}`}>
+                        <p className={`max-w-[85%] rounded-xl px-3 py-2 ${row.role === "user" ? "bg-primary text-primary-foreground" : "bg-card border"}`}>
                           {row.content}
                         </p>
                       </div>
                     ))}
                     {chatPending ? (
                       <div className="flex justify-start">
-                        <p className="bg-card text-muted-foreground rounded-2xl border px-3 py-2">Thinking…</p>
+                        <p className="bg-card text-muted-foreground rounded-xl border px-3 py-2">Thinking…</p>
                       </div>
                     ) : null}
                   </div>
                   <Textarea
                     rows={2}
+                    disabled={!agent}
                     value={chatInput}
                     onChange={(event) => setChatInput(event.target.value)}
                     onKeyDown={(event) => {

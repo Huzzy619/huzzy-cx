@@ -1,5 +1,6 @@
 "use client";
 
+import { humanize } from "@/lib/format";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -53,7 +54,7 @@ export default function WorkflowRunsPage() {
         title="Execution history"
         description="Runs stay on the published version they started with."
       />
-      {error ? <p className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
+      {error ? <p className="text-sm text-critical">{error}</p> : null}
       <Card className="gap-0 overflow-hidden py-0">
         <CardContent className="divide-y p-0">
           {runs.length === 0 ? (
@@ -71,7 +72,7 @@ export default function WorkflowRunsPage() {
                   </p>
                   <p className="text-muted-foreground text-xs">Version {run.version}</p>
                 </div>
-                <Badge variant="outline">{run.status}</Badge>
+                <Badge variant="outline">{humanize(run.status)}</Badge>
                 <ChevronRight size={15} className="text-muted-foreground shrink-0" />
               </Link>
             ))

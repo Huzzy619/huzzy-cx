@@ -19,7 +19,7 @@ export function FormSection({
     <section
       id={id}
       className={cn(
-        "scroll-mt-24 space-y-4 rounded-2xl border bg-card p-5 shadow-sm",
+        "scroll-mt-24 space-y-4 rounded-xl border bg-card p-5 shadow-sm",
         className,
       )}
     >

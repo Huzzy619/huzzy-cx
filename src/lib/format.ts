@@ -41,11 +41,57 @@ export function formatMoney(amount: string | number | null | undefined, currency
   }
 }
 
-export function formatDateTime(value: string | number | Date | null | undefined): string {
-  if (!value) return "—";
+/**
+ * Dates and times show in the workspace's time zone (CMP-64), set from the organisation's
+ * default_timezone at sign-in. Until it is known, the browser's zone is used.
+ */
+let workspaceTimeZone: string | undefined;
+
+export function setWorkspaceTimeZone(timeZone: string | null | undefined) {
+  try {
+    workspaceTimeZone = timeZone ? Intl.DateTimeFormat(undefined, { timeZone }).resolvedOptions().timeZone : undefined;
+  } catch {
+    workspaceTimeZone = undefined; // unknown zone name: fall back to the browser
+  }
+}
+
+export function getWorkspaceTimeZone(): string | undefined {
+  return workspaceTimeZone;
+}
+
+type DateInput = string | number | Date | null | undefined;
+
+function toDate(value: DateInput): Date | null {
+  if (value === null || value === undefined || value === "") return null;
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** "27 Nov, 14:05" in the workspace time zone. */
+export function formatDateTime(value: DateInput): string {
+  const date = toDate(value);
+  if (!date) return "—";
+  return date.toLocaleString(undefined, {
+    timeZone: workspaceTimeZone,
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** "27 Nov 2026" in the workspace time zone. */
+export function formatDate(value: DateInput, options: Intl.DateTimeFormatOptions = {}): string {
+  const date = toDate(value);
+  if (!date) return "—";
+  return date.toLocaleDateString(undefined, { timeZone: workspaceTimeZone, day: "numeric", month: "short", year: "numeric", ...options });
+}
+
+/** "14:05:09" in the workspace time zone. */
+export function formatTime(value: DateInput): string {
+  const date = toDate(value);
+  if (!date) return "—";
+  return date.toLocaleTimeString(undefined, { timeZone: workspaceTimeZone });
 }
 
 /** "5 min ago", "3 h ago", "2 d ago". */

@@ -25,7 +25,7 @@ export function PlanGate({
     <div
       role="note"
       className={cn(
-        "flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-amber-950 dark:text-amber-100",
+        "flex items-start gap-3 rounded-xl border border-degraded/40 bg-degraded-bg p-4 text-degraded",
         compact && "p-3 text-sm",
         className,
       )}

@@ -1,256 +1,319 @@
 "use client";
 
+import { FleetHome } from "@/components/fleet/fleet-home";
 import {
   ArrowRight,
   Bot,
-  Clock3,
-  Headphones,
   Megaphone,
   Phone,
   PhoneCall,
-  Plus,
   UserPlus,
-  Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { OnboardingJourney } from "@/components/console/onboarding-journey";
-import { MetricCard } from "@/components/metric-card";
+import { OnboardingJourney, type OnboardingStep } from "@/components/console/onboarding-journey";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tenantPage } from "@/lib/api";
+import { formatDateTime, humanize } from "@/lib/format";
+import { CHANNEL_LABEL, loadInteractionsWithTotal, type InteractionRow } from "@/lib/interactions";
+import { overviewActions } from "@/lib/overview-actions";
+import type { Persona } from "@/lib/persona";
 import { useSessionStore } from "@/stores/session";
 
-type Centre = { id: string; name: string };
-type Trunk = { id: string; name: string; status: string; did_records?: { voice_agent_version_id?: string | null; workflow_definition_id?: string | null }[] };
+type Trunk = {
+  id: string;
+  did_records?: { voice_agent_version_id?: string | null; workflow_definition_id?: string | null }[];
+};
 type Agent = { id: string; name: string; status: string };
-type Campaign = { id: string; name: string; status: string };
+type Campaign = { id: string; status: string };
 type Member = { id: string; status: string };
+type Channel = { id: string; status: string; workflow_definition_id?: string | null };
+
+type Setup = {
+  agents: Agent[];
+  trunks: Trunk[];
+  channels: Channel[];
+  members: Member[];
+  campaigns: Campaign[];
+};
+
+const EMPTY_SETUP: Setup = { agents: [], trunks: [], channels: [], members: [], campaigns: [] };
+
+function dismissKey(organisationId: string | undefined) {
+  return `kora.onboarding.dismissed.${organisationId ?? "unknown"}`;
+}
+
+function isToday(value?: string | null) {
+  if (!value) return false;
+  const day = new Date(value);
+  const now = new Date();
+  return (
+    day.getFullYear() === now.getFullYear() &&
+    day.getMonth() === now.getMonth() &&
+    day.getDate() === now.getDate()
+  );
+}
 
 export default function OverviewPage() {
   const principal = useSessionStore((state) => state.principal);
+  const persona: Persona = principal?.persona ?? "unrecognised";
+  const isOwner = persona === "owner";
   const firstName = (principal?.fullName || "there").trim().split(/\s+/)[0];
 
   const [loading, setLoading] = useState(true);
-  const [centres, setCentres] = useState<Centre[]>([]);
-  const [trunks, setTrunks] = useState<Trunk[]>([]);
-  const [members, setMembers] = useState<Member[]>([]);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [setup, setSetup] = useState<Setup>(EMPTY_SETUP);
+  const [rows, setRows] = useState<InteractionRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [interactionsError, setInteractionsError] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    try {
+      setDismissed(window.localStorage.getItem(dismissKey(principal?.organisationId)) === "1");
+    } catch {
+      setDismissed(false);
+    }
+  }, [principal?.organisationId]);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.allSettled([
-      tenantPage<Centre>("/contact-centres"),
-      tenantPage<Trunk>("/telephony/trunks"),
-      tenantPage<Member>("/organisations/me/users"),
-      tenantPage<Agent>("/voice-agents"),
-      tenantPage<Campaign>("/campaigns"),
-    ]).then((results) => {
+    const setupRequests = isOwner
+      ? Promise.allSettled([
+          tenantPage<Agent>("/voice-agents"),
+          tenantPage<Trunk>("/telephony/trunks"),
+          tenantPage<Channel>("/messaging/channels"),
+          tenantPage<Member>("/organisations/me/users"),
+          tenantPage<Campaign>("/campaigns"),
+        ])
+      : Promise.resolve(null);
+    Promise.all([setupRequests, loadInteractionsWithTotal().catch(() => null)]).then(([results, page]) => {
       if (cancelled) return;
-      const value = <T,>(result: PromiseSettledResult<T[]>) =>
-        result.status === "fulfilled" ? result.value : [];
-      setCentres(value(results[0]));
-      setTrunks(value(results[1]));
-      setMembers(value(results[2]));
-      setAgents(value(results[3]));
-      setCampaigns(value(results[4]));
+      if (results) {
+        const value = <T,>(result: PromiseSettledResult<T[]>) =>
+          result.status === "fulfilled" ? result.value : [];
+        setSetup({
+          agents: value(results[0]),
+          trunks: value(results[1]),
+          channels: value(results[2]),
+          members: value(results[3]),
+          campaigns: value(results[4]),
+        });
+      }
+      if (page) {
+        setRows(page.rows);
+        setTotal(page.total);
+      } else {
+        setInteractionsError(true);
+      }
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isOwner]);
 
-  const hasCentre = centres.length > 0;
-  const hasTrunk = trunks.length > 0;
-  const hasTeam = members.length > 1;
-  const hasRoutedNumber = trunks.some((trunk) => (trunk.did_records ?? []).some((did) => did.voice_agent_version_id || did.workflow_definition_id));
-  const hasPublishedAgent = agents.some(
-    (agent) => agent.status === "active" || agent.status === "published",
-  );
-  const hasCampaign = campaigns.length > 0;
-  const setupComplete =
-    hasCentre && hasTrunk && hasRoutedNumber && hasTeam && hasPublishedAgent && hasCampaign;
+  const dismiss = useCallback(() => {
+    try {
+      window.localStorage.setItem(dismissKey(principal?.organisationId), "1");
+    } catch {
+      /* storage unavailable: dismissal lasts for this visit only */
+    }
+    setDismissed(true);
+  }, [principal?.organisationId]);
 
-  const focusAgent = agents[0];
-  const focusCampaign = campaigns[0];
+  const realRows = rows.filter((row) => !row.is_simulation);
+  const hasRealTraffic = realRows.length > 0;
+  const hasPublishedAgent = setup.agents.some((a) => a.status === "active" || a.status === "published");
+  const hasChannel = setup.trunks.length > 0 || setup.channels.some((c) => c.status !== "disabled");
+  const hasRoute =
+    setup.trunks.some((t) => (t.did_records ?? []).some((d) => d.voice_agent_version_id || d.workflow_definition_id)) ||
+    setup.channels.some((c) => c.workflow_definition_id);
+  const focusAgent = setup.agents[0];
+
+  const steps: OnboardingStep[] = [
+    {
+      id: "agent",
+      title: "Publish a voice agent",
+      description: "Configure an assistant and publish it so it can take conversations.",
+      href: focusAgent ? `/app/designer/voice-agents/${focusAgent.id}` : "/app/designer/voice-agents",
+      done: hasPublishedAgent,
+      icon: Bot,
+    },
+    {
+      id: "channel",
+      title: "Connect a channel",
+      description: "Attach a phone number (SIP trunk or Twilio) or a WhatsApp number.",
+      href: "/app/settings/telephony",
+      done: hasChannel,
+      icon: PhoneCall,
+    },
+    {
+      id: "route",
+      title: "Choose who answers",
+      description: "Assign your published voice agent to the number or channel so conversations are picked up.",
+      note: hasChannel && !hasPublishedAgent ? "Publish a voice agent first." : undefined,
+      href: "/app/settings/telephony",
+      done: hasRoute,
+      icon: Phone,
+    },
+    {
+      id: "team",
+      title: "Invite the team",
+      description: "Bring in agents and supervisors for escalations, approvals and quality reviews.",
+      note: "The Free plan includes 1 seat. Upgrade in Billing to invite teammates.",
+      href: "/app/settings/team",
+      done: setup.members.length > 1,
+      icon: UserPlus,
+      optional: true,
+    },
+    {
+      id: "campaign",
+      title: "Create a campaign",
+      description: "Launch an outbound calling programme.",
+      href: setup.campaigns.length ? "/app/designer/campaigns" : "/app/designer/campaigns/new",
+      done: setup.campaigns.length > 0,
+      icon: Megaphone,
+      optional: true,
+    },
+  ];
+  const requiredDone = steps.filter((s) => !s.optional).every((s) => s.done);
+  const showChecklist = isOwner && !requiredDone && !hasRealTraffic && !dismissed;
 
   if (loading) {
     return (
       <div className="space-y-6">
-        <PageHeader title={`Welcome, ${firstName}`} description="Loading your workspace…" />
-        <Skeleton className="h-64 w-full rounded-2xl" />
+        <PageHeader title={`Welcome, ${firstName}`} />
+        <Skeleton className="h-64 w-full rounded-xl" />
       </div>
     );
   }
 
-  if (!setupComplete) {
+  if (showChecklist) {
     return (
       <div className="space-y-6">
-        <PageHeader
-          title={`Welcome, ${firstName}`}
-          description="Finish the essentials once. After that, this page becomes your daily operations view."
-        />
+        <PageHeader title={`Welcome, ${firstName}`} description="Finish the required steps once. After that, this page becomes your daily operations view." />
         <OnboardingJourney
-          title="Get the desk ready"
-          description="Connect channels, invite people, and publish your first voice agent so outbound and inbound work can start."
-          steps={[
-            {
-              id: "centre",
-              title: "Add a contact centre",
-              description: "Group queues, trunks, and agents for a site.",
-              href: "/app/settings/contact-centres",
-              done: hasCentre,
-              icon: Headphones,
-            },
-            {
-              id: "telephony",
-              title: "Connect telephony",
-              description: "Attach a SIP trunk or Twilio numbers.",
-              href: "/app/settings/telephony",
-              done: hasTrunk,
-              icon: PhoneCall,
-            },
-            {
-              id: "route",
-              title: "Choose who answers your number",
-              description: "Assign a published voice agent to the number so incoming calls are picked up.",
-              note: hasTrunk && !hasPublishedAgent ? "Publish a voice agent first." : undefined,
-              href: "/app/settings/telephony",
-              done: hasRoutedNumber,
-              icon: Phone,
-            },
-            {
-              id: "team",
-              title: "Invite the team",
-              description: "Bring in agents and supervisors. Supervisors approve refunds and review quality.",
-              note: "The Free plan includes 1 seat. Upgrade in Billing to invite teammates.",
-              href: "/app/settings/team",
-              done: hasTeam,
-              icon: UserPlus,
-            },
-            {
-              id: "agent",
-              title: "Publish a voice agent",
-              description: "Configure and activate an assistant that can take calls.",
-              href: focusAgent
-                ? `/app/designer/voice-agents/${focusAgent.id}`
-                : "/app/designer/voice-agents",
-              done: hasPublishedAgent,
-              icon: Bot,
-            },
-            {
-              id: "campaign",
-              title: "Create a campaign",
-              description: "Launch an outbound calling programme.",
-              href: hasCampaign
-                ? "/app/designer/campaigns"
-                : "/app/designer/campaigns/new",
-              done: hasCampaign,
-              icon: Megaphone,
-            },
-          ]}
+          title="Get your first agent answering"
+          description="Publish a voice agent, connect a channel, and choose who answers it. Team and campaigns are optional."
+          steps={steps}
+          onDismiss={dismiss}
         />
       </div>
     );
   }
 
+  const todayCount = realRows.filter((row) => isToday(row.started_at)).length;
+  // The list holds the newest 100 (simulations included). If the oldest of them that has a start time is
+  // still from today, older rows not loaded may be from today too, so the count is a minimum.
+  const startedRows = rows.filter((row) => row.started_at);
+  const oldestStarted = startedRows[startedRows.length - 1]?.started_at;
+  const mayBeMore = rows.length < total && (oldestStarted ? isToday(oldestStarted) : true);
+  const todayLabel = mayBeMore ? `${todayCount}+` : String(todayCount);
+  // History lives on the desk routes; personas without the desk use Activity (open to every console persona).
+  // History and Activity became one list (IA-31), open to every console persona.
+  const historyHref = "/app/interactions";
+  const recent = realRows.slice(0, 5);
+  const remaining = isOwner ? steps.filter((s) => !s.done) : [];
+  const { primary, secondary } = overviewActions(persona);
+  // The fleet home needs analytics access (owner, admin, designer mode); agents keep their own view.
+  const canSeeFleet = persona === "owner" || persona === "admin" || persona === "designer";
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-cy="overview">
       <PageHeader
         title={`Welcome, ${firstName}`}
-        description="Live workspace overview. Metrics stay at zero until interactions land."
         actions={
-          <Button variant="brand" size="sm" asChild>
-            <Link href="/app/designer/voice-agents">
-              <Plus size={16} /> New voice agent
-            </Link>
-          </Button>
+          <div className="flex gap-2">
+            {secondary ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={secondary.href}>{secondary.label}</Link>
+              </Button>
+            ) : null}
+            <Button variant="brand" size="sm" asChild data-cy="overview-primary-cta">
+              <Link href={primary.href}>{primary.label}</Link>
+            </Button>
+          </div>
         }
       />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Operational metrics">
-        <MetricCard label="Interactions today" value="0" detail="No traffic yet" icon={Phone} />
-        <MetricCard
-          label="Avg. response time"
-          value="—"
-          detail="Waiting on first call"
-          icon={Clock3}
-          tone="green"
-        />
-        <MetricCard
-          label="Agent resolution rate"
-          value="—"
-          detail="No completed interactions"
-          icon={Bot}
-          tone="blue"
-        />
-        <MetricCard
-          label="Escalation rate"
-          value="—"
-          detail="No escalations yet"
-          icon={Users}
-          tone="violet"
-        />
-      </section>
+      {canSeeFleet ? <FleetHome /> : null}
 
-      <section className="grid gap-4 lg:grid-cols-2">
+      <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_2fr]">
         <Card>
           <CardHeader>
-            <CardTitle>In focus</CardTitle>
-            <CardDescription>Latest agent and campaign ready for work.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            {focusAgent ? (
-              <Link
-                href={`/app/designer/voice-agents/${focusAgent.id}`}
-                className="hover:bg-muted/50 flex items-center justify-between gap-3 rounded-xl border px-3 py-3"
-              >
-                <span className="min-w-0">
-                  <span className="block font-medium">{focusAgent.name}</span>
-                  <span className="text-muted-foreground text-xs">Voice agent</span>
-                </span>
-                <Badge variant="outline">{focusAgent.status}</Badge>
-              </Link>
-            ) : null}
-            {focusCampaign ? (
-              <Link
-                href={`/app/designer/campaigns/${focusCampaign.id}`}
-                className="hover:bg-muted/50 flex items-center justify-between gap-3 rounded-xl border px-3 py-3"
-              >
-                <span className="min-w-0">
-                  <span className="block font-medium">{focusCampaign.name}</span>
-                  <span className="text-muted-foreground text-xs">Campaign</span>
-                </span>
-                <Badge variant="outline">{focusCampaign.status}</Badge>
-              </Link>
-            ) : null}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent interactions</CardTitle>
-            <CardDescription>Completions and escalations from this organisation.</CardDescription>
+            <CardDescription>Conversations today</CardDescription>
+            <CardTitle className="text-3xl tabular-nums" data-cy="overview-today-count">
+              {interactionsError ? "—" : todayLabel}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-muted-foreground text-sm">
-            No interactions yet.{" "}
-            <Link className="text-brand inline-flex items-center gap-1 font-medium hover:underline" href="/app/workspace/history">
+            {interactionsError ? "Couldn’t load conversations. Refresh to try again." : "Real conversations only; simulation tests are excluded."}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Recent conversations</CardTitle>
+            <CardDescription>The latest real conversations in this workspace.</CardDescription>
+          </CardHeader>
+          <CardContent className="text-sm" data-cy="overview-recent">
+            {interactionsError ? (
+              <p className="text-muted-foreground">Couldn’t load conversations.</p>
+            ) : recent.length === 0 ? (
+              <p className="text-muted-foreground">
+                No real conversations yet. They appear here as soon as your agent answers one.
+              </p>
+            ) : (
+              <ul className="divide-y">
+                {recent.map((row) => (
+                  <li key={row.id}>
+                    <Link
+                      href={`/app/interactions/${row.id}`}
+                      className="hover:bg-muted/50 flex items-center justify-between gap-3 px-1 py-2.5"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{row.customer?.display_name || "Unknown caller"}</span>
+                        <span className="text-muted-foreground text-xs">
+                          {CHANNEL_LABEL[row.channel] ?? humanize(row.channel)}
+                          {row.started_at ? ` · ${formatDateTime(row.started_at)}` : ""}
+                        </span>
+                      </span>
+                      <Badge variant="outline">{row.disposition_code ? humanize(row.disposition_code) : humanize(row.status)}</Badge>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Link className="text-brand-text mt-3 inline-flex items-center gap-1 font-medium hover:underline" href={historyHref}>
               Open history <ArrowRight size={14} />
             </Link>
           </CardContent>
         </Card>
       </section>
+
+      {remaining.length ? (
+        <Card data-cy="overview-recommended">
+          <CardHeader>
+            <CardTitle>Recommended next</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {remaining.map((step) => (
+              <Link key={step.id} href={step.href} className="hover:bg-muted/50 flex items-center justify-between rounded-lg border px-3 py-2">
+                <span>
+                  {step.title}
+                  {step.optional ? <span className="text-muted-foreground ml-2 text-xs">Optional</span> : null}
+                </span>
+                <ArrowRight size={14} />
+              </Link>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

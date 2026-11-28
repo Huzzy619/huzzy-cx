@@ -38,6 +38,10 @@ export type SeedInteractionOptions = {
   durationSeconds?: number;
   disposition?: string;
   customerName?: string;
+  /** Create this many identical interactions in one call. */
+  count?: number;
+  /** Leave the start/answer/end times empty (queued or ringing). */
+  notStarted?: boolean;
 };
 
 export type SeedCustomerInteraction = {
@@ -68,11 +72,13 @@ declare global {
         organisationId?: string,
       ): Chainable<T>;
       uniqueEmail(prefix?: string): Chainable<string>;
+      /** axe-core check; defaults to serious + critical impacts across the whole page. */
+      checkA11y(options?: { rules?: string[]; impacts?: string[]; context?: string; exclude?: string[] }): Chainable<void>;
       visitApp(path: string): Chainable<void>;
       pickSelectOption(comboboxIndex?: number): Chainable<void>;
       enrollTotp(email: string): Chainable<{ secret: string }>;
       totpCode(secret: string): Chainable<string>;
-      seedDeskOffer(session: AuthSession, options?: { interactionStatus?: string }): Chainable<SeedOffer>;
+      seedDeskOffer(session: AuthSession, options?: { interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean }): Chainable<SeedOffer>;
       seedApproval(session: AuthSession): Chainable<SeedApproval>;
       seedCustomerInteraction(
         session: AuthSession,

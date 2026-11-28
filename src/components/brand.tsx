@@ -20,7 +20,7 @@ export function Brand({
       aria-label="Kora CX home"
     >
       <span
-        className="bg-brand text-primary grid size-8 place-items-center rounded-[11px]"
+        className="bg-brand text-on-brand grid size-8 place-items-center rounded-[11px]"
         aria-hidden="true"
       >
         <svg viewBox="0 0 32 32" fill="none" className="size-[23px]">
@@ -35,7 +35,7 @@ export function Brand({
       </span>
       <span className="font-display text-xl font-extrabold tracking-[-1.1px] leading-none">
         kora
-        <span className="ml-0.5 text-[13.5px] font-semibold tracking-[-0.2px] text-[#819091]">
+        <span className="ml-0.5 text-sm font-semibold tracking-[-0.2px] text-[#819091]">
           cx
         </span>
       </span>

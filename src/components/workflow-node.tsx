@@ -19,11 +19,11 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowNode>) {
         "bg-card text-card-foreground relative min-w-[168px] max-w-[214px] rounded-[10px] border border-border px-3 py-2.5 shadow-sm",
         "border-t-[3px]",
         selected && "outline-brand outline outline-2 outline-offset-1",
-        hasError && !selected && "outline outline-2 outline-offset-1 outline-red-500",
-        hasWarning && !selected && "outline outline-2 outline-offset-1 outline-amber-500",
+        hasError && !selected && "outline outline-2 outline-offset-1 outline-critical/40",
+        hasWarning && !selected && "outline outline-2 outline-offset-1 outline-degraded/40",
         runState === "active" && "outline outline-[3px] outline-offset-2 outline-brand motion-safe:animate-pulse",
-        runState === "done" && "bg-emerald-500/10 ring-1 ring-emerald-500/50",
-        runState === "failed" && "bg-red-500/10 ring-2 ring-red-500",
+        runState === "done" && "bg-verified-bg ring-1 ring-verified/50",
+        runState === "failed" && "bg-critical-bg ring-2 ring-critical/40",
       )}
       data-run-state={runState}
       title={problems.map((p) => p.message).join("\n") || undefined}
@@ -40,8 +40,8 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowNode>) {
         <span
           aria-label={`${problems.length} problem${problems.length > 1 ? "s" : ""} with this step`}
           className={cn(
-            "absolute -top-2.5 -right-2.5 grid size-5 place-items-center rounded-full text-[11px] font-bold text-white shadow",
-            hasError ? "bg-red-500" : "bg-amber-500",
+            "absolute -top-2.5 -right-2.5 grid size-5 place-items-center rounded-full text-2xs font-bold text-white shadow",
+            hasError ? "bg-critical" : "bg-degraded",
           )}
         >
           !
@@ -49,7 +49,7 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowNode>) {
       ) : null}
       <div className="flex items-center gap-1.5">
         <span
-          className="grid size-5 place-items-center rounded-md border text-[12.5px] leading-none"
+          className="grid size-5 place-items-center rounded-md border text-xs leading-none"
           style={{
             color: meta.color,
             borderColor: `${meta.color}44`,
@@ -59,7 +59,7 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowNode>) {
           {meta.glyph}
         </span>
         <span
-          className="font-mono text-[11.5px] tracking-wide uppercase"
+          className="font-mono text-2xs tracking-wide uppercase"
           style={{ color: meta.color }}
         >
           {meta.label}
@@ -67,7 +67,7 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowNode>) {
       </div>
       <b className="mt-2 block text-sm font-semibold">{data.label}</b>
       {runState ? (
-        <span className="text-muted-foreground mt-1 block text-[11px] font-medium">
+        <span className="text-muted-foreground mt-1 block text-2xs font-medium">
           {runState === "active" ? "Running now" : runState === "done" ? "Done" : "Failed"}
         </span>
       ) : null}

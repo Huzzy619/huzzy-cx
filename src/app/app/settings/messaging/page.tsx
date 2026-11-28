@@ -156,9 +156,9 @@ export default function MessagingSettingsPage() {
         description="Connect WhatsApp messaging or a custom chat webhook. Simple path uses the digital agent; optional workflows can orchestrate the journey."
       />
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-critical">{error}</p> : null}
       {lastVerify ? (
-        <Card className="rounded-2xl shadow-sm">
+        <Card className="rounded-xl shadow-sm">
           <CardHeader>
             <CardTitle>Webhook verify token</CardTitle>
             <CardDescription>Copy this into your provider configuration once.</CardDescription>
@@ -171,20 +171,20 @@ export default function MessagingSettingsPage() {
         </Card>
       ) : null}
 
-      <Card className="rounded-2xl shadow-sm">
+      <Card className="rounded-xl shadow-sm">
         <CardHeader>
           <CardTitle>Connect WhatsApp (messaging)</CardTitle>
           <CardDescription>Text messaging only — voice stays under Telephony.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label>Contact centre</Label>
+            <Label htmlFor="msg-centre">Contact centre</Label>
             <Select
               value={centreId || undefined}
               onValueChange={setCentreId}
               disabled={!centres.length}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="msg-centre" className="w-full">
                 <SelectValue placeholder="Select a centre" />
               </SelectTrigger>
               <SelectContent>
@@ -241,7 +241,7 @@ export default function MessagingSettingsPage() {
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl shadow-sm">
+      <Card className="rounded-xl shadow-sm">
         <CardHeader>
           <CardTitle>Connect custom chat</CardTitle>
           <CardDescription>Bring a third-party chat webhook into the desk.</CardDescription>

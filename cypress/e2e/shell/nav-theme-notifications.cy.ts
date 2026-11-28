@@ -8,7 +8,8 @@ describe("Console chrome", () => {
 
   it("owner sidebar exposes designer and settings destinations", () => {
     cy.contains("a", /Voice agents/i).should("have.attr", "href").and("include", "/app/designer/voice-agents");
-    cy.contains("a", /Organisation|Team|Billing/i).should("exist");
+    // Settings is one entry that opens the hub (S24, IA-22).
+    cy.get('aside [data-cy="nav-footer"]').contains("a", "Settings").should("have.attr", "href", "/app/settings");
   });
 
   it("theme toggle switches without breaking console", () => {

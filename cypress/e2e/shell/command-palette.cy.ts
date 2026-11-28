@@ -27,3 +27,39 @@ describe("Command palette", () => {
     cy.location("pathname", { timeout: 15000 }).should("eq", "/app/settings/telephony");
   });
 });
+
+describe("Command palette · actions and records (INT-06)", () => {
+  it("finds a customer and a voice agent by name and opens them; actions are listed for the owner", () => {
+    cy.loginSession("owner").then((session) => {
+      const customerName = `Palette customer ${Date.now()}`;
+      const agentName = `Palette agent ${Date.now()}`;
+      cy.seedCustomerInteraction(session, { customerName }).then(({ customer_id }) => {
+        cy.createPublishedVoiceAgent(session, agentName).then((agent) => {
+          cy.visitApp("/app");
+          cy.get("body").type("{meta}k");
+          cy.get('[data-testid="command-palette"] input').type("Palette customer");
+          cy.get('[data-testid="command-palette"]').contains(customerName).click();
+          cy.location("pathname").should("eq", `/app/customers/${customer_id}`);
+
+          cy.get("body").type("{meta}k");
+          cy.get('[data-testid="command-palette"] input').type(agentName);
+          cy.get('[data-testid="command-palette"]').contains(agentName).click();
+          cy.location("pathname").should("eq", `/app/designer/voice-agents/${agent.id}`);
+
+          cy.get("body").type("{meta}k");
+          cy.get('[data-testid="command-palette"] input').type("new voice agent");
+          cy.get('[data-testid="command-palette"]').should("contain", "New voice agent");
+        });
+      });
+    });
+  });
+
+  it("an agent gets no build actions", () => {
+    cy.loginSession("agent").then(() => {
+      cy.visitApp("/app");
+      cy.get("body").type("{meta}k");
+      cy.get('[data-testid="command-palette"] input').type("new");
+      cy.get('[data-testid="command-palette"]').should("not.contain", "New voice agent").and("not.contain", "Create API key");
+    });
+  });
+});

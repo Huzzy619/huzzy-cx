@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate, humanize } from "@/lib/format";
 import { Check, Copy, Mail, Shield, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -42,6 +43,7 @@ export default function TeamPage() {
   const role = useSessionStore((state) => state.principal?.role);
   const canManage = role === "owner" || role === "admin";
   const [members, setMembers] = useState<MembershipRecord[]>([]);
+  const [deskEmails, setDeskEmails] = useState<Set<string> | null>(new Set());
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -59,7 +61,13 @@ export default function TeamPage() {
     setLoading(true);
     setError("");
     try {
-      setMembers(await tenantPage<MembershipRecord>("/organisations/me/users"));
+      const [rows, desk] = await Promise.all([
+        tenantPage<MembershipRecord>("/organisations/me/users"),
+        // Desk profiles, to show who can take escalations (IA-82). Not fatal if the roster can't load.
+        tenantPage<{ email?: string; status: string }>("/workforce/agents").catch(() => null),
+      ]);
+      setMembers(rows);
+      setDeskEmails(desk ? new Set(desk.filter((a) => a.status === "active" && a.email).map((a) => a.email!.toLowerCase())) : null);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not load the team.");
     } finally {
@@ -155,13 +163,14 @@ export default function TeamPage() {
                   <TableHead>Role</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Joined</TableHead>
+                  <TableHead>Desk</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground">
+                    <TableCell colSpan={6} className="text-muted-foreground">
                       Loading members…
                     </TableCell>
                   </TableRow>
@@ -170,7 +179,7 @@ export default function TeamPage() {
                     <TableRow key={member.id}>
                       <TableCell>
                         <div className="flex items-center gap-2.5">
-                          <span className="bg-secondary text-foreground grid size-7 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold">
+                          <span className="bg-secondary text-foreground grid size-7 shrink-0 place-items-center rounded-full font-mono text-2xs font-semibold">
                             {initialsFor(member.full_name || member.email)}
                           </span>
                           <span>
@@ -187,15 +196,24 @@ export default function TeamPage() {
                           variant="outline"
                           className={
                             member.status === "active"
-                              ? "border-emerald-300 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                              : "border-amber-300 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                              ? "border-verified/40 bg-verified-bg text-verified"
+                              : "border-degraded/40 bg-degraded-bg text-degraded"
                           }
                         >
-                          {member.status}
+                          {humanize(member.status)}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {member.joined_at ? new Date(member.joined_at).toLocaleDateString() : "Pending"}
+                        {member.joined_at ? formatDate(member.joined_at) : "Pending"}
+                      </TableCell>
+                      <TableCell data-cy="desk-readiness" className="text-sm">
+                        {deskEmails === null
+                          ? "Unknown"
+                          : deskEmails.has(member.email.toLowerCase())
+                            ? "On the desk"
+                            : member.role === "agent" && member.status === "active"
+                              ? "No desk profile"
+                              : "—"}
                       </TableCell>
                       <TableCell>
                         <Button
@@ -244,7 +262,7 @@ export default function TeamPage() {
             {rolePermissions.map((entry) => (
               <div key={entry.role} className="rounded-xl border p-4">
                 <p className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
-                  <Shield size={13} className="text-muted-foreground" /> {entry.role}
+                  <Shield size={13} className="text-muted-foreground" /> {roleLabel(entry.role)}
                 </p>
                 <ul className="space-y-1.5">
                   {entry.permissions.map((permission) => (
@@ -252,7 +270,7 @@ export default function TeamPage() {
                       key={permission}
                       className="text-muted-foreground flex items-start gap-1.5 text-xs"
                     >
-                      <Check size={11} className="mt-0.5 shrink-0 text-emerald-600" /> {permission}
+                      <Check size={11} className="mt-0.5 shrink-0 text-verified" /> {permission}
                     </li>
                   ))}
                 </ul>
@@ -265,10 +283,10 @@ export default function TeamPage() {
       <Dialog open={inviteOpen} onOpenChange={(open) => { setInviteOpen(open); if (!open) setInviteError(""); }}>
         <DialogContent>
           <DialogHeader>
-            <span className="bg-brand/10 text-brand mb-1 grid size-10 place-items-center rounded-xl">
+            <span className="bg-brand/10 text-brand-text mb-1 grid size-10 place-items-center rounded-xl">
               <Mail size={19} />
             </span>
-            <p className="text-muted-foreground text-[11px] font-semibold tracking-wide">
+            <p className="text-muted-foreground text-2xs font-semibold tracking-wide">
               INVITE MEMBER
             </p>
             <DialogTitle>Invite a colleague</DialogTitle>

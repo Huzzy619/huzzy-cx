@@ -9,7 +9,26 @@ export type Offer = {
   customer_ref: string;
   is_simulation?: boolean;
   created_at?: string;
+  /** Context before accept (S17, SPACE-30). */
+  expires_at?: string;
+  handoff_reason?: string | null;
+  summary_line?: string | null;
+  verification_state?: VerificationState;
 };
+
+/** ID&V is four-state, never a bare boolean (INT-33). */
+export type VerificationState = "cleared" | "pending" | "failed" | "unknown";
+
+export const VERIFICATION_LABEL: Record<VerificationState, string> = {
+  cleared: "ID&V cleared",
+  pending: "ID&V pending",
+  failed: "ID&V failed",
+  unknown: "ID&V unknown",
+};
+
+export type Disposition = { code: string; label: string; counts_as_resolved: boolean };
+
+export const loadDispositions = () => tenantApi<Disposition[]>("/workspace/dispositions");
 
 export type ScreenPop = {
   interaction_id: string;
@@ -21,6 +40,9 @@ export type ScreenPop = {
   room_name: string;
   tools: { tool_name: string; status: string; summary: unknown }[];
   decision_trace: Record<string, unknown>[];
+  verification_state?: VerificationState;
+  handoff_reason?: string | null;
+  recent_interactions?: { id: string; channel: string; status: string; disposition_code: string; started_at: string | null }[];
 };
 
 export type JoinInfo = {

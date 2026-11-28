@@ -250,7 +250,7 @@ export default function TelephonyPage() {
       />
 
       {sipUriHint ? (
-        <Card className="rounded-2xl shadow-sm">
+        <Card className="rounded-xl shadow-sm">
           <CardHeader>
             <CardTitle>LiveKit SIP URI</CardTitle>
             <CardDescription>
@@ -264,7 +264,7 @@ export default function TelephonyPage() {
         </Card>
       ) : null}
 
-      <Card className="rounded-2xl shadow-sm">
+      <Card className="rounded-xl shadow-sm">
         <CardHeader>
           <CardTitle>Connect Twilio</CardTitle>
           <CardDescription>Bring existing Twilio numbers into a contact centre.</CardDescription>
@@ -299,9 +299,9 @@ export default function TelephonyPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Contact centre</Label>
+            <Label htmlFor="trunk-centre">Contact centre</Label>
             <Select value={centreId || undefined} onValueChange={setCentreId} disabled={!centres.length}>
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="trunk-centre" className="w-full">
                 <SelectValue placeholder="Select a centre" />
               </SelectTrigger>
               <SelectContent>
@@ -352,7 +352,7 @@ export default function TelephonyPage() {
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl shadow-sm">
+      <Card className="rounded-xl shadow-sm">
         <CardHeader>
           <CardTitle>Connect WhatsApp</CardTitle>
           <CardDescription>WhatsApp Business voice for the desk and agents.</CardDescription>
@@ -419,7 +419,7 @@ export default function TelephonyPage() {
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl shadow-sm">
+      <Card className="rounded-xl shadow-sm">
         <CardHeader>
           <CardTitle>Generic SIP trunk</CardTitle>
           <CardDescription>Point an existing SIP trunk at Kora.</CardDescription>
@@ -430,9 +430,9 @@ export default function TelephonyPage() {
             <Input id="trunk-name" value={name} onChange={(event) => setName(event.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label>Contact centre</Label>
+            <Label htmlFor="whatsapp-centre">Contact centre</Label>
             <Select value={centreId || undefined} onValueChange={setCentreId} disabled={!centres.length}>
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="whatsapp-centre" className="w-full">
                 <SelectValue placeholder="Select a centre" />
               </SelectTrigger>
               <SelectContent>
@@ -481,7 +481,7 @@ export default function TelephonyPage() {
         </CardContent>
       </Card>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-critical">{error}</p> : null}
 
       <div className="space-y-3">
         <h2 className="text-sm font-semibold">Trunks</h2>
@@ -575,7 +575,7 @@ export default function TelephonyPage() {
                 row.voice_agent_version_id ? (
                   (agentNames.get(row.voice_agent_version_id) ?? "Published agent")
                 ) : (
-                  <span className="text-amber-700 dark:text-amber-400">Not assigned. Calls won’t be answered.</span>
+                  <span className="text-degraded">Not assigned. Calls won’t be answered.</span>
                 ),
             },
             {

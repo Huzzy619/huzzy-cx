@@ -13,9 +13,9 @@ export type ToolCardItem = {
 };
 
 const tone: Record<string, string> = {
-  pending: "border-amber-300 bg-amber-500/10 text-amber-800",
-  succeeded: "border-emerald-300 bg-emerald-500/10 text-emerald-800",
-  failed: "border-red-300 bg-red-500/10 text-red-800",
+  pending: "border-degraded/40 bg-degraded-bg text-degraded",
+  succeeded: "border-verified/40 bg-verified-bg text-verified",
+  failed: "border-critical/40 bg-critical-bg text-critical",
 };
 
 const STATUS_LABEL: Record<string, string> = { pending: "Running", succeeded: "Done", failed: "Failed" };

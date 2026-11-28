@@ -1,5 +1,7 @@
 "use client";
 
+import { tenantPage } from "@/lib/api";
+import { settingsLinksFor } from "@/lib/settings-sections";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
@@ -12,7 +14,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-import { navByPersona, type Persona } from "@/lib/persona";
+import { navByPersona, personaAllows, type Persona } from "@/lib/persona";
 
 interface PaletteCommand {
   id: string;
@@ -21,6 +23,17 @@ interface PaletteCommand {
   href: string;
   group: string;
 }
+
+type NamedRecord = { id: string; name: string };
+
+/** Things to do, not just places to go (INT-06). Shown only when the persona may open the target. */
+const ACTIONS = [
+  { label: "New voice agent", hint: "Build", href: "/app/designer/voice-agents" },
+  { label: "New workflow", hint: "Build", href: "/app/designer/workflows" },
+  { label: "New campaign", hint: "Build", href: "/app/designer/campaigns/new" },
+  { label: "Invite teammate", hint: "Settings · Team", href: "/app/settings/team" },
+  { label: "Create API key", hint: "Developer", href: "/app/developer/api-keys" },
+];
 
 export function CommandPalette({
   open,
@@ -33,14 +46,79 @@ export function CommandPalette({
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
+  const [catalog, setCatalog] = useState<{ agents: NamedRecord[]; workflows: NamedRecord[] }>({ agents: [], workflows: [] });
+  const [customers, setCustomers] = useState<PaletteCommand[]>([]);
+
+  // Records the persona may open: agents and workflows load once per opening; customers search the server.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    Promise.all([
+      personaAllows(persona, "/app/designer/voice-agents") ? tenantPage<NamedRecord>("/voice-agents").catch(() => []) : [],
+      personaAllows(persona, "/app/designer/workflows") ? tenantPage<NamedRecord>("/workflows/definitions").catch(() => []) : [],
+    ]).then(([agents, workflows]) => {
+      if (!cancelled) setCatalog({ agents, workflows });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, persona]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || q.length < 2 || !personaAllows(persona, "/app/customers")) {
+      setCustomers([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      tenantPage<{ id: string; display_name: string }>(`/customers?q=${encodeURIComponent(q)}&page_size=5`)
+        .then((rows) =>
+          setCustomers(
+            rows.map((row) => ({ id: `customer:${row.id}`, label: row.display_name, hint: "Customer", href: `/app/customers/${row.id}`, group: "Records" })),
+          ),
+        )
+        .catch(() => setCustomers([]));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [open, persona, query]);
 
   const commands = useMemo<PaletteCommand[]>(() => {
     const title = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
     const navigation: PaletteCommand[] = navByPersona[persona].flatMap((group) =>
       group.items.map((item) => ({ id: item.href, label: item.label, hint: title(group.title), href: item.href, group: group.title })),
     );
-    return navigation;
+    // Settings and Developer pages are no longer listed in the sidebar (IA-22); the palette still reaches them.
+    const seen = new Set(navigation.map((command) => command.href));
+    const settings: PaletteCommand[] = [
+      ...(personaAllows(persona, "/app/settings") ? [{ label: "Settings", href: "/app/settings", group: "Settings" as const }] : []),
+      ...settingsLinksFor(persona),
+    ]
+      .filter((link) => !seen.has(link.href))
+      .map((link) => ({ id: link.href, label: link.label, hint: link.group, href: link.href, group: link.group }));
+    const actions: PaletteCommand[] = ACTIONS.filter((action) => personaAllows(persona, action.href)).map((action) => ({
+      id: `action:${action.label}`,
+      label: action.label,
+      hint: action.hint,
+      href: action.href,
+      group: "Actions",
+    }));
+    return [...navigation, ...settings, ...actions];
   }, [persona]);
+
+  const records = useMemo<PaletteCommand[]>(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const match = (rows: NamedRecord[], hint: string, base: string) =>
+      rows
+        .filter((row) => row.name?.toLowerCase().includes(q))
+        .slice(0, 5)
+        .map((row) => ({ id: `${hint}:${row.id}`, label: row.name, hint, href: `${base}/${row.id}`, group: "Records" }));
+    return [
+      ...customers,
+      ...match(catalog.agents, "Voice agent", "/app/designer/voice-agents"),
+      ...match(catalog.workflows, "Workflow", "/app/designer/workflows"),
+    ];
+  }, [catalog, customers, query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -50,15 +128,17 @@ export function CommandPalette({
     );
   }, [commands, query]);
 
+  const visible = useMemo(() => [...filtered, ...records], [filtered, records]);
+
   const groups = useMemo(() => {
     const map = new Map<string, PaletteCommand[]>();
-    for (const command of filtered) {
+    for (const command of visible) {
       const list = map.get(command.group) ?? [];
       list.push(command);
       map.set(command.group, list);
     }
     return [...map.entries()];
-  }, [filtered]);
+  }, [visible]);
 
   useEffect(() => {
     if (open) setQuery("");
@@ -98,7 +178,7 @@ export function CommandPalette({
       >
         <Command shouldFilter={false} className="rounded-lg border-0 shadow-none">
           <CommandInput
-            placeholder="Search pages and settings…"
+            placeholder="Search pages and settings, actions, customers, agents…"
             value={query}
             onValueChange={setQuery}
             autoFocus
@@ -127,14 +207,14 @@ export function CommandPalette({
               </div>
             ))}
           </CommandList>
-          <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2 text-[11px]">
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2 text-2xs">
             <span className="inline-flex items-center gap-1">
-              <kbd className="bg-muted rounded px-1 py-0.5 font-mono text-[10px]">↑</kbd>
-              <kbd className="bg-muted rounded px-1 py-0.5 font-mono text-[10px]">↓</kbd>
+              <kbd className="bg-muted rounded px-1 py-0.5 font-mono text-2xs">↑</kbd>
+              <kbd className="bg-muted rounded px-1 py-0.5 font-mono text-2xs">↓</kbd>
               navigate
             </span>
             <span className="inline-flex items-center gap-1">
-              <kbd className="bg-muted rounded px-1 py-0.5 font-mono text-[10px]">↵</kbd>
+              <kbd className="bg-muted rounded px-1 py-0.5 font-mono text-2xs">↵</kbd>
               open
             </span>
             <span className="sm:ml-auto">

@@ -26,7 +26,7 @@ describe("Campaigns", () => {
         cy.get("input, textarea").filter(":visible").first().clear().type(`Campaign ${Date.now()}`);
         // Purpose, centre, channel and agent are pre-selected. Wait for the lists behind
         // them to load rather than clicking through dropdowns that are still changing.
-        cy.contains("[role='combobox']", /voice · \+\d+/, { timeout: 20000 }).should("be.visible");
+        cy.contains("[role='combobox']", /Voice · \+\d+/, { timeout: 20000 }).should("be.visible");
         cy.contains("[role='combobox']", /Agent \d+/).should("be.visible");
         cy.intercept("POST", "**/campaigns").as("createCampaign");
         cy.contains("button", /^Create campaign$/).should("be.enabled").click();

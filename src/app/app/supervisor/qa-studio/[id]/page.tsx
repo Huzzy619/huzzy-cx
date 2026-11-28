@@ -109,9 +109,9 @@ export default function QaEvaluationPage() {
                 ) : (
                   transcripts.map((line) => (
                     <div key={line.id} className={cn("rounded-lg border bg-muted/40 px-3 py-2.5")}>
-                      <div className="text-muted-foreground mb-1 flex items-center gap-2 text-[11px]">
+                      <div className="text-muted-foreground mb-1 flex items-center gap-2 text-2xs">
                         <span className="font-semibold tracking-wide uppercase">{line.format}</span>
-                        <span>{line.status}</span>
+                        <span>{humanize(line.status)}</span>
                         <span className="tabular-nums">{line.word_count} words</span>
                       </div>
                       <p className="text-sm leading-relaxed whitespace-pre-wrap">
@@ -140,7 +140,7 @@ export default function QaEvaluationPage() {
                           <span className="font-medium tabular-nums">{value}/{max}</span>
                         </div>
                         <div className="bg-muted h-2 overflow-hidden rounded-full" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max} aria-label={name}>
-                          <div className={cn("h-full rounded-full", pct >= 85 ? "bg-emerald-500" : pct >= 70 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${pct}%` }} />
+                          <div className={cn("h-full rounded-full", pct >= 85 ? "bg-verified" : pct >= 70 ? "bg-degraded" : "bg-critical")} style={{ width: `${pct}%` }} />
                         </div>
                       </li>
                     );

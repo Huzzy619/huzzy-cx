@@ -16,7 +16,7 @@ export function InterventionStrip() {
   const { monitor, stop } = useInterventionStore();
   if (!monitor) return null;
   return (
-    <div data-cy="intervention-strip" role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-sky-700 px-4 py-2 text-sm text-white">
+    <div data-cy="intervention-strip" role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-info px-4 py-2 text-sm text-white">
       <Eye size={15} aria-hidden />
       <span className="min-w-0 flex-1">
         <b>Listening in</b> to {monitor.customerName}. You can hear the conversation; they can’t hear you.{" "}

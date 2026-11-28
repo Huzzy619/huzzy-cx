@@ -50,3 +50,19 @@ describe("Settings · Team", () => {
     });
   });
 });
+
+describe("Settings · Team · desk readiness (IA-82)", () => {
+  it("each member shows whether they can take desk work", () => {
+    cy.apiRegister().then((owner) => {
+      cy.loginSession("owner", { email: owner.email });
+      cy.visitApp("/app/settings/team");
+      cy.contains("tr", owner.email).find('[data-cy="desk-readiness"]').should("have.text", "—");
+
+      // A desk profile (created here directly, as accepting an Agent invite would) makes the member desk-ready.
+      cy.seedDeskOffer(owner);
+      cy.reload();
+      cy.contains("Checking your session…").should("not.exist");
+      cy.contains("tr", owner.email).find('[data-cy="desk-readiness"]').should("have.text", "On the desk");
+    });
+  });
+});

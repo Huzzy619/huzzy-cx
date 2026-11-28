@@ -114,7 +114,7 @@ export function RoutingDialog({
             {empty ? (
               <p className="text-muted-foreground text-xs">
                 {mode === "agent" ? "You haven’t published a voice agent yet. " : "You haven’t published a workflow yet. "}
-                <Link className="text-brand hover:underline" href={mode === "agent" ? "/app/designer/voice-agents" : "/app/designer/workflows"}>
+                <Link className="text-brand-text hover:underline" href={mode === "agent" ? "/app/designer/voice-agents" : "/app/designer/workflows"}>
                   {mode === "agent" ? "Open voice agents →" : "Open workflows →"}
                 </Link>
               </p>

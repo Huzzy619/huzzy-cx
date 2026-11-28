@@ -61,7 +61,7 @@ export function SectionRail({
       <nav
         aria-label="Sections"
         className={cn(
-          "sticky top-20 hidden w-52 shrink-0 self-start rounded-2xl border bg-card p-2 shadow-sm lg:block",
+          "sticky top-20 hidden w-52 shrink-0 self-start rounded-xl border bg-card p-2 shadow-sm lg:block",
           className,
         )}
       >
@@ -102,7 +102,7 @@ export function SectionRail({
               className={cn(
                 "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap",
                 active
-                  ? "border-brand/40 bg-brand/10 text-brand"
+                  ? "border-brand/40 bg-brand/10 text-brand-text"
                   : "bg-card text-muted-foreground hover:bg-muted/50",
                 tone === "danger" && active && "border-destructive/40 bg-destructive/10 text-destructive",
               )}

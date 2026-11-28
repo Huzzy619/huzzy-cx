@@ -1,5 +1,6 @@
 "use client";
 
+import { enumLabel } from "@/lib/labels";
 import { ArrowLeft, UserRoundCog } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -62,7 +63,7 @@ export default function AgentDetailPage() {
           <PageHeader
             title={agent.full_name || "Agent"}
             description={agent.email || agent.membership_id}
-            actions={<Badge variant="outline">{agent.status}</Badge>}
+            actions={<Badge variant="outline">{enumLabel("agentStatus", agent.status)}</Badge>}
           />
           <Card>
             <CardHeader>
@@ -73,11 +74,11 @@ export default function AgentDetailPage() {
             <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
               <div>
                 <span className="text-muted-foreground">Status</span>
-                <p className="font-medium">{agent.status}</p>
+                <p className="font-medium">{enumLabel("agentStatus", agent.status)}</p>
               </div>
               <div>
                 <span className="text-muted-foreground">Preferred delivery</span>
-                <p className="font-medium">{agent.preferred_delivery}</p>
+                <p className="font-medium">{enumLabel("delivery", agent.preferred_delivery)}</p>
               </div>
               <div>
                 <span className="text-muted-foreground">Voice capacity</span>

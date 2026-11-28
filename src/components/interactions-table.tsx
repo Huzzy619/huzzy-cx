@@ -2,7 +2,7 @@
 
 import { Globe, MessageCircle, Phone } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 
 import { ListShell, StatusBadge } from "@/components/console/list-shell";
 import { Badge } from "@/components/ui/badge";
@@ -10,9 +10,10 @@ import { formatDuration, formatDateTime, humanize, timeAgo } from "@/lib/format"
 import {
   CHANNEL_LABEL,
   interactionSeconds,
-  loadInteractions,
   type InteractionRow,
 } from "@/lib/interactions";
+import { onReconnect, subscribe } from "@/lib/realtime";
+import { useServerList } from "@/lib/use-server-list";
 
 const CHANNEL_ICON: Record<string, typeof Phone> = {
   voice: Phone,
@@ -20,36 +21,72 @@ const CHANNEL_ICON: Record<string, typeof Phone> = {
   webchat: Globe,
 };
 
-/** One interactions table for Activity, History and customer timelines. */
-export function InteractionsTable({
-  customerId,
-  emptyTitle = "No interactions yet",
-  emptyDescription = "Interactions appear here when a customer calls or messages a connected channel, or when you run a Simulation test.",
-  hideCustomer = false,
-}: {
+type InteractionsTableProps = {
   customerId?: string;
+  /** Server view filter: mine · all · escalated · simulations. */
+  view?: string;
   emptyTitle?: string;
   emptyDescription?: string;
   hideCustomer?: boolean;
-}) {
-  const [rows, setRows] = useState<InteractionRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+};
 
+/** One interactions table for Activity, History and customer timelines. Page state lives in the URL. */
+export function InteractionsTable(props: InteractionsTableProps) {
+  return (
+    <Suspense>
+      <InteractionsTableInner {...props} />
+    </Suspense>
+  );
+}
+
+function InteractionsTableInner({
+  customerId,
+  view,
+  emptyTitle = "No interactions yet",
+  emptyDescription = "Interactions appear here when a customer calls or messages a connected channel, or when you run a Simulation test.",
+  hideCustomer = false,
+}: InteractionsTableProps) {
+  const filters = new URLSearchParams();
+  if (customerId) filters.set("customer_id", customerId);
+  if (view && view !== "all") filters.set("view", view);
+  const path = filters.toString() ? `/interactions?${filters.toString()}` : "/interactions";
+  const list = useServerList<InteractionRow>(path, {
+    pageSize: 25,
+    errorMessage: "Could not load interactions. Try again in a moment.",
+  });
+  // Rows update in place when a conversation changes (INS-04); bursts are coalesced.
+  const { reload } = list;
   useEffect(() => {
-    loadInteractions(customerId)
-      .then(setRows)
-      .catch(() => setError("Could not load interactions. Try again in a moment."))
-      .finally(() => setLoading(false));
-  }, [customerId]);
+    let timer: number | undefined;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reload, 400);
+    };
+    const off = subscribe("interaction.updated", refresh);
+    const offReconnect = onReconnect(refresh);
+    return () => {
+      off();
+      offReconnect();
+      window.clearTimeout(timer);
+    };
+  }, [reload]);
 
   return (
     <ListShell
-      rows={rows}
-      loading={loading}
-      error={error}
+      rows={list.rows}
+      server={{
+        total: list.total,
+        page: list.page,
+        pageSize: list.pageSize,
+        query: list.query,
+        onPageChange: list.setPage,
+        onQueryChange: list.setQuery,
+        noun: list.total === 1 ? "conversation" : "conversations",
+      }}
+      loading={list.loading}
+      error={list.error}
       rowHref={(row) => `/app/interactions/${row.id}`}
-      searchPlaceholder="Search by customer, channel or outcome…"
+      searchPlaceholder="Search this page by customer, channel or outcome…"
       emptyTitle={emptyTitle}
       emptyDescription={emptyDescription}
       columns={[

@@ -111,7 +111,7 @@ export function TotpSetup({ onDone }: { onDone: (factor: MfaFactor) => void }) {
           )}
         </div>
         <div className="w-full min-w-0">
-          <p className="text-muted-foreground text-[11px] font-semibold tracking-wide">
+          <p className="text-muted-foreground text-2xs font-semibold tracking-wide">
             SETUP KEY
           </p>
           <div className="bg-secondary/60 mt-1 flex items-center gap-2 rounded-lg border border-border/70 px-3 py-2">
@@ -131,7 +131,7 @@ export function TotpSetup({ onDone }: { onDone: (factor: MfaFactor) => void }) {
             </Button>
           </div>
           {setup ? (
-            <p className="text-muted-foreground mt-2 text-[11px] leading-relaxed">
+            <p className="text-muted-foreground mt-2 text-2xs leading-relaxed">
               Account: {setup.account_name} · Time-based · {setup.digits} digits ·{" "}
               {setup.period}s
             </p>
@@ -140,7 +140,7 @@ export function TotpSetup({ onDone }: { onDone: (factor: MfaFactor) => void }) {
             type="button"
             onClick={start}
             disabled={loading}
-            className="text-brand mt-2 inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+            className="text-brand-text mt-2 inline-flex items-center gap-1 text-xs font-semibold hover:underline"
           >
             <RefreshCw size={12} /> Generate a new key
           </button>
@@ -148,7 +148,7 @@ export function TotpSetup({ onDone }: { onDone: (factor: MfaFactor) => void }) {
       </div>
 
       <form onSubmit={confirm} className="mt-5">
-        <Label htmlFor="totp-confirm" className="text-muted-foreground mb-1.5 text-[11.5px] font-bold">
+        <Label htmlFor="totp-confirm" className="text-muted-foreground mb-1.5 text-2xs font-bold">
           6-digit code from your app
         </Label>
         <CodeInput id="totp-confirm" value={code} onChange={setCode} />
@@ -212,7 +212,7 @@ export function CodeFactorSetup({
     <div>
       {method === "sms" && !destination ? (
         <>
-          <Label htmlFor="mfa-phone" className="text-muted-foreground mb-1.5 text-[11.5px] font-bold">
+          <Label htmlFor="mfa-phone" className="text-muted-foreground mb-1.5 text-2xs font-bold">
             Mobile number
           </Label>
           <Input
@@ -245,7 +245,7 @@ export function CodeFactorSetup({
             type="button"
             onClick={send}
             disabled={busy}
-            className="text-brand mt-3 w-full text-center text-xs font-semibold hover:underline"
+            className="text-brand-text mt-3 w-full text-center text-xs font-semibold hover:underline"
           >
             Resend code
           </button>

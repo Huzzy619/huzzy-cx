@@ -48,7 +48,7 @@ export default function RootLayout({
         >
           <TooltipProvider delayDuration={200}>
             {children}
-            <Toaster />
+            <Toaster position="bottom-right" visibleToasts={3} closeButton />
           </TooltipProvider>
         </ThemeProvider>
       </body>

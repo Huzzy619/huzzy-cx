@@ -1,8 +1,9 @@
 "use client";
 
-import { AlertTriangle, Check, X } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { toast as sonnerToast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -46,7 +47,7 @@ export function ActionDialog({
               "mb-2 grid size-10 place-items-center rounded-xl",
               destructive
                 ? "bg-destructive/10 text-destructive"
-                : "bg-brand/10 text-brand",
+                : "bg-brand/10 text-brand-text",
             )}
           >
             {destructive ? <AlertTriangle size={19} /> : <Check size={19} />}
@@ -82,6 +83,10 @@ export function ActionDialog({
   );
 }
 
+/**
+ * One toaster for the console (RT-50): this adapter keeps the existing `{toast ? <Toast …/> : null}` call
+ * sites and shows the message through Sonner (bottom-right, stacked, polite / assertive for errors).
+ */
 export function Toast({
   message,
   onDismiss,
@@ -91,36 +96,14 @@ export function Toast({
   onDismiss: () => void;
   tone?: "success" | "error";
 }) {
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
   useEffect(() => {
-    const timer = window.setTimeout(onDismiss, 5000);
-    return () => window.clearTimeout(timer);
-  }, [message, onDismiss]);
-
-  const error = tone === "error";
-
-  return (
-    <div
-      aria-live={error ? "assertive" : "polite"}
-      className="bg-card text-card-foreground fixed top-16 left-1/2 z-[60] w-[calc(100%-2rem)] -translate-x-1/2 flex max-w-sm items-start gap-3 rounded-xl border border-border px-4 py-3 shadow-lg"
-      role={error ? "alert" : "status"}
-    >
-      <span
-        className={cn(
-          "mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg",
-          error ? "bg-destructive/10 text-destructive" : "bg-brand/10 text-brand",
-        )}
-      >
-        {error ? <AlertTriangle size={15} /> : <Check size={15} />}
-      </span>
-      <span className="flex-1 text-sm leading-snug">{message}</span>
-      <button
-        aria-label="Dismiss notification"
-        className="text-muted-foreground hover:text-foreground"
-        onClick={onDismiss}
-        type="button"
-      >
-        <X size={14} />
-      </button>
-    </div>
-  );
+    const options = { duration: 5000, onDismiss: () => dismissRef.current(), onAutoClose: () => dismissRef.current() };
+    const id = tone === "error" ? sonnerToast.error(message, options) : sonnerToast.success(message, options);
+    return () => {
+      sonnerToast.dismiss(id);
+    };
+  }, [message, tone]);
+  return null;
 }

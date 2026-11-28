@@ -13,28 +13,34 @@ export type OnboardingStep = {
   href: string;
   done: boolean;
   icon: LucideIcon;
+  /** Optional steps never block the operations view (FLEET-40). */
+  optional?: boolean;
 };
 
 export function OnboardingJourney({
   title,
   description,
   steps,
+  onDismiss,
 }: {
   title: string;
   description: string;
   steps: OnboardingStep[];
+  /** Lets the owner hide the checklist and go to the operations view (FLEET-42). */
+  onDismiss?: () => void;
 }) {
-  const completed = steps.filter((step) => step.done).length;
-  const total = steps.length;
-  const next = steps.find((step) => !step.done) ?? steps[steps.length - 1];
+  const required = steps.filter((step) => !step.optional);
+  const completed = required.filter((step) => step.done).length;
+  const total = required.length;
+  const next = required.find((step) => !step.done) ?? steps.find((step) => !step.done) ?? steps[steps.length - 1];
   const progress = total ? Math.round((completed / total) * 100) : 0;
   const HeroIcon = next?.icon;
 
   return (
-    <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+    <div data-cy="onboarding-checklist" className="overflow-hidden rounded-xl border bg-card shadow-sm">
       <div className="grid lg:grid-cols-[minmax(0,0.85fr)_1.15fr]">
         <div className="bg-foreground px-6 py-8 text-background md:px-8 md:py-10">
-          <span className="bg-brand text-primary grid size-11 place-items-center rounded-xl">
+          <span className="bg-brand text-on-brand grid size-11 place-items-center rounded-xl">
             {HeroIcon ? <HeroIcon size={22} /> : null}
           </span>
           <h2 className="mt-5 text-2xl font-semibold tracking-tight md:text-3xl">{title}</h2>
@@ -43,7 +49,7 @@ export function OnboardingJourney({
             <div className="flex items-center justify-between text-sm">
               <span className="text-background/70">Setup progress</span>
               <span className="font-semibold">
-                {completed} of {total} completed
+                {completed} of {total} required steps
               </span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-background/15">
@@ -53,6 +59,16 @@ export function OnboardingJourney({
               />
             </div>
           </div>
+          {onDismiss ? (
+            <button
+              type="button"
+              data-cy="onboarding-dismiss"
+              onClick={onDismiss}
+              className="mt-6 text-sm font-medium text-background/70 underline-offset-4 hover:text-background hover:underline"
+            >
+              I&rsquo;ll finish later
+            </button>
+          ) : null}
         </div>
 
         <div className="divide-y">
@@ -71,9 +87,9 @@ export function OnboardingJourney({
                     className={cn(
                       "mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border text-sm",
                       step.done
-                        ? "border-emerald-400/60 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                        ? "border-verified/60 bg-verified-bg text-verified"
                         : isNext
-                          ? "border-brand/40 bg-brand/10 text-brand"
+                          ? "border-brand/40 bg-brand/10 text-brand-text"
                           : "text-muted-foreground",
                     )}
                   >
@@ -87,10 +103,13 @@ export function OnboardingJourney({
                       )}
                     >
                       {step.title}
+                      {step.optional ? (
+                        <span className="text-muted-foreground ml-2 text-xs font-medium">Optional</span>
+                      ) : null}
                     </p>
                     <p className="text-muted-foreground text-sm">{step.description}</p>
                     {step.note && !step.done ? (
-                      <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">{step.note}</p>
+                      <p className="mt-1 text-xs font-medium text-degraded">{step.note}</p>
                     ) : null}
                   </div>
                 </div>

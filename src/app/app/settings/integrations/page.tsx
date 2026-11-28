@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/format";
 import { AlertCircle, BookOpen, CheckCircle2, Loader2, Plug } from "lucide-react";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -960,7 +961,7 @@ function IntegrationsPageInner() {
         </TabsContent>
 
         <TabsContent value="connect" className="space-y-6 pt-4">
-          <Card className="rounded-2xl shadow-sm">
+          <Card className="rounded-xl shadow-sm">
             <CardHeader>
               <CardTitle>Connect OpenAPI</CardTitle>
               <CardDescription>
@@ -1020,7 +1021,7 @@ function IntegrationsPageInner() {
                 {oaSpecStatus === "valid" && oaSpecMeta && !oaSpecExpanded ? (
                   <div className="bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm">
                     <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 size={14} className="text-emerald-600" />
+                      <CheckCircle2 size={14} className="text-verified" />
                       <span className="font-medium">{oaSpecMeta.title}</span>
                       <span className="text-muted-foreground">
                         · v{oaSpecMeta.version} · {oaOperations.length} endpoints
@@ -1075,12 +1076,12 @@ function IntegrationsPageInner() {
                     )}
                   </Button>
                   {oaSpecStatus === "valid" ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-verified">
                       <CheckCircle2 size={14} /> Valid OpenAPI 3 document
                     </span>
                   ) : null}
                   {oaSpecStatus === "invalid" && oaSpecError ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-red-600">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-critical">
                       <AlertCircle size={14} /> {oaSpecError}
                     </span>
                   ) : null}
@@ -1108,7 +1109,7 @@ function IntegrationsPageInner() {
                           key={operation.id}
                           className="flex flex-wrap items-start gap-2 px-3 py-2"
                         >
-                          <Badge variant="outline" className="font-mono text-[10px]">
+                          <Badge variant="outline" className="font-mono text-2xs">
                             {operation.method}
                           </Badge>
                           <div className="min-w-0 flex-1">
@@ -1144,7 +1145,7 @@ function IntegrationsPageInner() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl shadow-sm">
+          <Card className="rounded-xl shadow-sm">
             <CardHeader>
               <CardTitle>Connect MCP</CardTitle>
               <CardDescription>
@@ -1190,7 +1191,7 @@ function IntegrationsPageInner() {
         </TabsContent>
 
         <TabsContent value="knowledge" className="space-y-6 pt-4">
-          <Card className="rounded-2xl shadow-sm">
+          <Card className="rounded-xl shadow-sm">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <BookOpen size={16} />
@@ -1326,7 +1327,7 @@ function IntegrationsPageInner() {
           </section>
 
           {selectedKnowledge ? (
-            <Card className="rounded-2xl shadow-sm">
+            <Card className="rounded-xl shadow-sm">
               <CardHeader>
                 <CardTitle>Add document · {selectedKnowledge.name}</CardTitle>
                 <CardDescription>
@@ -1474,7 +1475,7 @@ function IntegrationsPageInner() {
                   key: "when",
                   header: "Added",
                   searchValue: (row) => row.created_at,
-                  cell: (row) => new Date(row.created_at).toLocaleString(),
+                  cell: (row) => formatDateTime(row.created_at),
                 },
                 {
                   key: "actions",

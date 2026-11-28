@@ -128,7 +128,7 @@ export default function SecurityPage() {
               <PasswordField id="confirm" value={confirm} onChange={setConfirm} />
             </div>
             {passwordError ? (
-              <p role="alert" className="text-sm text-red-600">
+              <p role="alert" className="text-sm text-critical">
                 {passwordError}
               </p>
             ) : null}
@@ -150,7 +150,7 @@ export default function SecurityPage() {
               </p>
             ) : null}
             {preferencesError ? (
-              <div role="alert" className="space-y-2 text-sm text-red-600">
+              <div role="alert" className="space-y-2 text-sm text-critical">
                 <p>{preferencesError}</p>
                 {!prefs ? (
                   <Button

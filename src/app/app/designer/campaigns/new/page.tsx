@@ -1,5 +1,7 @@
 "use client";
 
+import { CHANNEL_LABEL } from "@/lib/interactions";
+import { humanize } from "@/lib/format";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -238,7 +240,7 @@ export default function NewCampaignPage() {
               <SelectContent>
                 {channels.map((channel) => (
                   <SelectItem key={channel.id} value={channel.id}>
-                    {channel.channel}
+                    {CHANNEL_LABEL[channel.channel] ?? humanize(channel.channel)}
                     {channel.inbound_number ? ` · ${channel.inbound_number}` : ""}
                   </SelectItem>
                 ))}
@@ -268,24 +270,24 @@ export default function NewCampaignPage() {
         </div>
 
         {loadError ? (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-critical">
             {loadError}
           </p>
         ) : null}
         {channelError ? (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-critical">
             {channelError}
           </p>
         ) : null}
         {error ? (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-critical">
             {error}
           </p>
         ) : null}
         {!loading && !loadError && centres.length === 0 ? (
           <p role="status" className="text-muted-foreground text-sm">
             Add a contact centre before creating a campaign.{" "}
-            <Link href="/app/settings/contact-centres" className="text-brand font-medium hover:underline">
+            <Link href="/app/settings/contact-centres" className="text-brand-text font-medium hover:underline">
               Open contact centres
             </Link>
           </p>
@@ -298,7 +300,7 @@ export default function NewCampaignPage() {
         channels.length === 0 ? (
           <p role="status" className="text-muted-foreground text-sm">
             No outbound voice channel is connected to this contact centre.{" "}
-            <Link href="/app/settings/telephony" className="text-brand font-medium hover:underline">
+            <Link href="/app/settings/telephony" className="text-brand-text font-medium hover:underline">
               Connect telephony
             </Link>
           </p>
@@ -306,7 +308,7 @@ export default function NewCampaignPage() {
         {!loading && !loadError && eligibleAgents.length === 0 ? (
           <p role="status" className="text-muted-foreground text-sm">
             Publish and activate a voice agent in this contact centre first.{" "}
-            <Link href="/app/designer/voice-agents" className="text-brand font-medium hover:underline">
+            <Link href="/app/designer/voice-agents" className="text-brand-text font-medium hover:underline">
               Open voice agents
             </Link>
           </p>

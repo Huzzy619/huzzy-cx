@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime, humanize } from "@/lib/format";
 import { useParams } from "next/navigation";
 import { useEffect, useState, type ChangeEvent } from "react";
 
@@ -253,7 +254,7 @@ function parseAudienceCsv(text: string): CsvContact[] {
 function formatDate(value: string | null): string {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : formatDateTime(date);
 }
 
 export default function CampaignDetailPage() {
@@ -474,18 +475,18 @@ export default function CampaignDetailPage() {
         title={campaign?.name ?? "Campaign"}
         eyebrow="Build & manage"
         description="Review compliance, stage an audience, inspect forecasts, and manage campaign outcomes."
-        actions={campaign ? <Badge variant="outline">{campaign.status}</Badge> : null}
+        actions={campaign ? <Badge variant="outline">{humanize(campaign.status)}</Badge> : null}
       />
       {loading ? <p role="status" className="text-muted-foreground text-sm">Loading campaign…</p> : null}
       {loadError ? (
-        <div role="alert" className="space-y-2 text-sm text-red-600">
+        <div role="alert" className="space-y-2 text-sm text-critical">
           <p>{loadError}</p>
           <Button variant="outline" size="sm" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
             Retry
           </Button>
         </div>
       ) : null}
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
       {!loading && !loadError && campaign ? (
         <SectionRailLayout sections={railSections}>
           <FormSection
@@ -611,7 +612,7 @@ export default function CampaignDetailPage() {
               </div>
             ) : (
               <p className="text-muted-foreground text-sm">
-                Audience imports are locked while this campaign is {campaign.status}.
+                Audience imports are locked while this campaign is {humanize(campaign.status).toLowerCase()}.
               </p>
             )}
             {audiences.length ? (
@@ -638,7 +639,7 @@ export default function CampaignDetailPage() {
                           ? `Yes · ${audience.consent_attested_by_id ?? "operator"} · ${formatDate(audience.consent_attested_at)}`
                           : "No"}
                       </TableCell>
-                      <TableCell>{audience.status}</TableCell>
+                      <TableCell>{humanize(audience.status)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -812,7 +813,7 @@ export default function CampaignDetailPage() {
                       <TableCell>{contact.consent_purpose || "Missing"}</TableCell>
                       <TableCell>{contact.time_zone || "Missing"}</TableCell>
                       <TableCell>
-                        {contact.status} · {contact.attempt_count}/{campaign.attempt_cap}
+                        {humanize(contact.status)} · {contact.attempt_count}/{campaign.attempt_cap}
                         {contact.finished_reason ? (
                           <span className="text-muted-foreground block text-xs">
                             {contact.finished_reason}
@@ -857,7 +858,7 @@ export default function CampaignDetailPage() {
                   attempts.map((attempt) => (
                     <TableRow key={attempt.id}>
                       <TableCell>{attempt.attempt_number}</TableCell>
-                      <TableCell>{attempt.status}</TableCell>
+                      <TableCell>{humanize(attempt.status)}</TableCell>
                       <TableCell>{attempt.provider_call_id || "Pending"}</TableCell>
                       <TableCell>
                         {attempt.error_message || attempt.error_code || "—"}

@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/format";
 import { tenantApi, tenantPage } from "@/lib/api";
 
 export type ApiKeyEnvironment = "live" | "test";
@@ -90,11 +91,7 @@ export function relativeTime(iso: string | null): string {
   if (hours < 24) return `${hours} hr ago`;
   const days = Math.round(hours / 24);
   if (days < 30) return `${days} d ago`;
-  return new Date(iso).toLocaleDateString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDate(iso);
 }
 
 export function errorText(error: unknown, fallback: string): string {

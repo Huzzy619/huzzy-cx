@@ -118,7 +118,7 @@ export default function ContactCentresSolutionPage() {
               {roles.map((item, i) => (
                 <Reveal key={item.role} delayMs={i * 70}>
                   <div className="grid gap-3 py-8 sm:grid-cols-[12rem_1fr] sm:gap-10">
-                    <h3 className="font-display text-lg font-semibold tracking-tight">{item.role}</h3>
+                    <h3 className="font-display text-lg font-semibold tracking-tight">{item.role /* check-enums: allow (static marketing copy) */}</h3>
                     <p className="text-muted-foreground text-sm leading-relaxed">{item.focus}</p>
                   </div>
                 </Reveal>

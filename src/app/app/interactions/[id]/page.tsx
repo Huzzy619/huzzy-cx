@@ -1,5 +1,7 @@
 "use client";
 
+import { personaAllows } from "@/lib/persona";
+import { ReplayTimeline } from "@/components/replay/replay-timeline";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -75,14 +77,19 @@ export default function InteractionPage() {
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const persona = useSessionStore((state) => state.principal?.persona ?? "unrecognised");
+  // Saving a conversation as a test is a builder action (voice agents), not something agents can do.
+  const canBuild = personaAllows(persona, "/app/designer/voice-agents");
+
   const loadArtifacts = useCallback(async () => {
     const [row, toolRows, recordingRows, transcriptRows, agentRows, summaryRow] =
       await Promise.all([
         tenantApi<Interaction>(`/interactions/${params.id}`),
-        tenantPage<ToolCardItem>(`/interactions/${params.id}/tools`),
+        tenantPage<ToolCardItem>(`/interactions/${params.id}/tools`).catch(() => []),
         tenantPage<Recording>(`/interactions/${params.id}/recordings`).catch(() => []),
         tenantPage<Transcript>(`/interactions/${params.id}/transcripts`).catch(() => []),
-        tenantPage<Agent>("/voice-agents"),
+        // Only builders may list voice agents; an agent's 403 here must not hide the conversation.
+        tenantPage<Agent>("/voice-agents").catch(() => [] as Agent[]),
         tenantApi<Summary>(`/interactions/${params.id}/summary`).catch(() => null),
       ]);
     setInteraction(row);
@@ -206,14 +213,14 @@ export default function InteractionPage() {
             </Button>
           ) : null}
           {interaction.customer ? (
-            <Link href={`/app/customers/${interaction.customer.id}`} className="text-brand text-sm hover:underline">
+            <Link href={`/app/customers/${interaction.customer.id}`} className="text-brand-text text-sm hover:underline">
               View customer →
             </Link>
           ) : null}
         </div>
       ) : null}
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      {toast ? <p className="text-sm text-emerald-700">{toast}</p> : null}
+      {error ? <p className="text-sm text-critical">{error}</p> : null}
+      {toast ? <p className="text-sm text-verified">{toast}</p> : null}
 
       <section className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg border p-3">
@@ -237,6 +244,8 @@ export default function InteractionPage() {
           </p>
         </div>
       </section>
+
+      {interaction ? <ReplayTimeline interactionId={interaction.id} /> : null}
 
       <section className="space-y-2 rounded-lg border p-4">
         <h2 className="text-sm font-medium">Post-call summary</h2>
@@ -266,6 +275,7 @@ export default function InteractionPage() {
         )}
       </section>
 
+      {canBuild ? (
       <section className="space-y-2 rounded-lg border p-4">
         <h2 className="text-sm font-medium">Turn this into a test</h2>
         <p className="text-muted-foreground text-sm">
@@ -288,6 +298,7 @@ export default function InteractionPage() {
           </Button>
         </div>
       </section>
+      ) : null}
 
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Recordings</h2>
@@ -297,7 +308,7 @@ export default function InteractionPage() {
         {recordings.map((recording) => (
           <div key={recording.id} className="space-y-2 rounded-lg border p-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{recording.status}</Badge>
+              <Badge variant="outline">{humanize(recording.status)}</Badge>
               {recording.duration_seconds != null ? (
                 <span className="text-muted-foreground text-xs">
                   {recording.duration_seconds}s
@@ -327,7 +338,7 @@ export default function InteractionPage() {
         {transcripts.map((transcript) => (
           <div key={transcript.id} className="space-y-2 rounded-lg border p-3">
             <p className="text-sm">
-              {transcript.status} · {transcript.word_count} words
+              {humanize(transcript.status)} · {transcript.word_count} words
             </p>
             {transcript.text ? (
               <pre className="bg-muted/40 max-h-64 overflow-auto rounded p-3 text-xs whitespace-pre-wrap">

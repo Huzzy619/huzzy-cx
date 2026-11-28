@@ -7,7 +7,8 @@ describe("Reports", () => {
       cy.seedCustomerInteraction(session, { simulation: true, customerName: `Sim ${Date.now()}` });
       cy.visitApp("/app/reports");
 
-      const conversations = () => cy.contains("Conversations").parent().find("p").last();
+      // Scoped to the page: the sidebar also has a "Conversations" link.
+      const conversations = () => cy.get("main").contains("p", /^Conversations$/i).parent().find("p").last();
       conversations().should("not.have.text", "…");
       conversations().invoke("text").then((before) => {
         cy.contains("label", /Include Simulation tests/i).find("input").check();

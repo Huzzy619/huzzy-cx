@@ -224,10 +224,10 @@ function ConditionBuilder({ value, onChange }: { value: string; onChange: (next:
           <Input value={parts.operand} placeholder="value, e.g. 10000" aria-label="Value" onChange={(event) => update({ operand: event.target.value })} />
         </div>
       )}
-      <p className="text-muted-foreground text-[11px]" data-cy="condition-readout">
+      <p className="text-muted-foreground text-2xs" data-cy="condition-readout">
         {value.trim() ? <>Reads as: <code className="bg-muted rounded px-1">{value}</code></> : "Pick a field, a comparison and a value. The other path is “false”."}
       </p>
-      <button type="button" className="text-brand text-xs hover:underline" onClick={() => setRaw((current) => !current)}>
+      <button type="button" className="text-brand-text text-xs hover:underline" onClick={() => setRaw((current) => !current)}>
         {raw ? "Use the builder" : "Edit as text"}
       </button>
     </div>
@@ -269,11 +269,11 @@ function PublishDialog({
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-muted-foreground">Blocking issues</dt>
-            <dd className="font-medium text-emerald-600 dark:text-emerald-400">None</dd>
+            <dd className="font-medium text-verified">None</dd>
           </div>
         </dl>
         {warnings.length ? (
-          <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+          <div className="space-y-1 rounded-lg border border-degraded/40 bg-degraded-bg p-3 text-sm text-degraded">
             <p className="font-medium">{warnings.length} warning{warnings.length > 1 ? "s" : ""} (you can still publish)</p>
             <ul className="list-disc space-y-0.5 pl-5 text-xs">
               {warnings.slice(0, 4).map((issue, index) => (
@@ -797,12 +797,12 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
             />
           ) : null}
           {field.control === "resource" && field.resource === "agent_version" && !options.length ? (
-            <p className="text-muted-foreground text-[11px]">
+            <p className="text-muted-foreground text-2xs">
               Publish a voice agent first, then pick it here.
             </p>
           ) : null}
           {field.control === "resource" && field.resource === "queue" && !options.length ? (
-            <p className="text-muted-foreground text-[11px]">
+            <p className="text-muted-foreground text-2xs">
               Create a queue under Supervisor before escalating here.
             </p>
           ) : null}
@@ -998,12 +998,12 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
           />
           <div className="mt-2 flex items-center gap-2">
             <WorkflowIcon size={15} className="text-muted-foreground" />
-            <Badge variant="secondary" className="rounded-md text-[10px] tracking-wide">
+            <Badge variant="secondary" className="rounded-md text-2xs tracking-wide">
               {definition?.published_version
                 ? `PUBLISHED v${definition.published_version}`
                 : "DRAFT"}
             </Badge>
-            <span data-cy="save-state" className={cn("text-xs", dirty ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+            <span data-cy="save-state" className={cn("text-xs", dirty ? "font-medium text-degraded" : "text-muted-foreground")}>
               {dirty ? "Unsaved changes" : loaded ? "All changes saved" : ""}
             </span>
           </div>
@@ -1016,7 +1016,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
         ) : null}
 
         {errors.length > 0 ? (
-          <div role="alert" className="rounded-xl border border-red-300/60 bg-red-500/10 px-4 py-3 text-sm text-red-900 dark:text-red-200">
+          <div role="alert" className="rounded-xl border border-critical/60 bg-critical-bg px-4 py-3 text-sm text-critical">
             <div className="flex items-start gap-2">
               <CircleX size={14} className="mt-0.5 shrink-0" />
               <b>
@@ -1079,7 +1079,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
               </p>
               {(["Flow", "Conversation", "Logic", "Actions"] as const).map((group) => (
                 <div key={group} className="space-y-1.5">
-                  <p className="text-muted-foreground text-[10px] font-semibold tracking-wide uppercase">
+                  <p className="text-muted-foreground text-2xs font-semibold tracking-wide uppercase">
                     {group}
                   </p>
                   {(
@@ -1132,12 +1132,12 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
                             <span className="flex items-center gap-1.5">
                               <span className="block text-xs font-semibold">{meta.label}</span>
                               {!live ? (
-                                <Badge variant="outline" className="text-[9px] px-1 py-0" title="You can place this step, but it doesn’t run yet.">
+                                <Badge variant="outline" className="text-2xs px-1 py-0" title="You can place this step, but it doesn’t run yet.">
                                   Not live yet
                                 </Badge>
                               ) : null}
                             </span>
-                            <span className="text-muted-foreground block truncate text-[10px]">
+                            <span className="text-muted-foreground block truncate text-2xs">
                               {meta.description}
                             </span>
                           </span>
@@ -1147,7 +1147,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
                     })}
                 </div>
               ))}
-              <div className="text-muted-foreground flex items-start gap-1.5 border-t pt-3 text-[11px]">
+              <div className="text-muted-foreground flex items-start gap-1.5 border-t pt-3 text-2xs">
                 <ShieldCheck size={13} className="mt-0.5 shrink-0" />
                 Provider credentials and unrestricted tools are never shown here.
               </div>
@@ -1214,7 +1214,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
             {loaded && nodes.length === 0 ? (
               <div className="bg-background/80 absolute inset-0 z-10 grid place-items-center p-6 backdrop-blur-[1px]">
                 <div className="max-w-md space-y-4 text-center">
-                  <span className="bg-brand/10 text-brand mx-auto grid size-11 place-items-center rounded-xl">
+                  <span className="bg-brand/10 text-brand-text mx-auto grid size-11 place-items-center rounded-xl">
                     <Sparkles size={20} />
                   </span>
                   <h2 className="text-lg font-semibold">Start with a template</h2>
@@ -1236,7 +1236,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
             ) : null}
             </div>
             {runPath.length > 0 ? (
-              <Badge className="bg-brand text-primary absolute top-3 right-3 gap-1.5 rounded-md text-[10px]">
+              <Badge className="bg-brand text-on-brand absolute top-3 right-3 gap-1.5 rounded-md text-2xs">
                 <Play size={11} /> Sandbox running · step {runPath.length}
               </Badge>
             ) : null}
@@ -1249,13 +1249,13 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
                 SETTINGS
               </CardTitle>
               {selectedEdge ? (
-                <Badge variant="outline" className="text-[10px]">
+                <Badge variant="outline" className="text-2xs">
                   Edge
                 </Badge>
               ) : selectedNode ? (
                 <Badge
                   variant="outline"
-                  className="text-[10px]"
+                  className="text-2xs"
                   style={{ color: nodeKindMeta(selectedNode.data.kind).color }}
                 >
                   {nodeKindMeta(selectedNode.data.kind).label}
@@ -1323,7 +1323,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
                       );
                     })()}
                   </div>
-                  <p className="text-muted-foreground text-[11px]">
+                  <p className="text-muted-foreground text-2xs">
                     Labels decide which path the run takes after this step.
                   </p>
                 </>
@@ -1339,12 +1339,12 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
                   </div>
                   {configFields.map((field) => renderConfigField(field))}
                   {!LIVE_KINDS.has(selectedNode.data.kind) ? (
-                    <div className="text-muted-foreground flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11px]">
+                    <div className="text-muted-foreground flex items-start gap-2 rounded-lg border px-2.5 py-2 text-2xs">
                       <CircleAlert size={13} className="mt-0.5 shrink-0" />
                       This step is not fully wired at runtime yet.
                     </div>
                   ) : (
-                    <p className="text-muted-foreground text-[11px]">
+                    <p className="text-muted-foreground text-2xs">
                       These fields are used when the workflow runs.
                     </p>
                   )}
@@ -1396,9 +1396,9 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
                       className={cn(
                         "flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs",
                         issue.severity === "error" &&
-                          "border-red-300/60 bg-red-500/10 text-red-900 dark:text-red-200",
+                          "border-critical/60 bg-critical-bg text-critical",
                         issue.severity === "warning" &&
-                          "border-amber-300/60 bg-amber-500/10 text-amber-900 dark:text-amber-200",
+                          "border-degraded/60 bg-degraded-bg text-degraded",
                         issue.severity === "info" && "bg-muted/40 text-muted-foreground",
                       )}
                     >
@@ -1444,7 +1444,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
                 <ol className="space-y-2">
                   {runLog.map((line, index) => (
                     <li key={index} className="flex gap-2 text-sm">
-                      <span className="bg-muted text-muted-foreground grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-semibold">
+                      <span className="bg-muted text-muted-foreground grid size-5 shrink-0 place-items-center rounded-full text-2xs font-semibold">
                         {index + 1}
                       </span>
                       {line}
@@ -1463,7 +1463,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
           </span>
           <Link
             href={`/app/designer/workflows/${definitionId}/runs`}
-            className="text-foreground hover:text-brand inline-flex items-center gap-1 font-medium"
+            className="text-foreground hover:text-brand-text inline-flex items-center gap-1 font-medium"
           >
             Execution history <ArrowLeft size={13} className="rotate-180" />
           </Link>

@@ -135,13 +135,13 @@ export default function ApiKeysPage() {
         />
       ) : null}
 
-      <div className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+      <div className="flex items-start gap-2 rounded-xl border border-degraded/60 bg-degraded-bg px-4 py-3 text-sm text-degraded">
         <ShieldAlert size={14} className="mt-0.5 shrink-0" />
         Never embed API keys in client code. Use scoped, server-side keys only. Each key is
         rate limited; over-limit requests receive 429 with a Retry-After header.
       </div>
 
-      {error && !isPlanGated(error) ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {error && !isPlanGated(error) ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
 
       <Card className="gap-0 overflow-hidden py-0">
         <CardContent className="divide-y p-0">
@@ -159,7 +159,7 @@ export default function ApiKeysPage() {
                 key={key.id}
                 className="flex flex-wrap items-start gap-3 px-4 py-4 sm:flex-nowrap"
               >
-                <span className="bg-brand/10 text-brand grid size-9 shrink-0 place-items-center rounded-lg">
+                <span className="bg-brand/10 text-brand-text grid size-9 shrink-0 place-items-center rounded-lg">
                   <KeyRound size={15} />
                 </span>
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -169,8 +169,8 @@ export default function ApiKeysPage() {
                       variant="outline"
                       className={
                         key.environment === "live"
-                          ? "border-brand/40 bg-brand/10 text-brand"
-                          : "border-sky-300 bg-sky-500/10 text-sky-800 dark:text-sky-300"
+                          ? "border-brand/40 bg-brand/10 text-brand-text"
+                          : "border-info/40 bg-info-bg text-info"
                       }
                     >
                       {key.environment === "live" ? "Live" : "Test"}
@@ -185,7 +185,7 @@ export default function ApiKeysPage() {
                       <Badge
                         key={scope}
                         variant="secondary"
-                        className="rounded-md font-mono text-[10px]"
+                        className="rounded-md font-mono text-2xs"
                       >
                         {scope}
                       </Badge>
@@ -221,10 +221,10 @@ export default function ApiKeysPage() {
           {secret ? (
             <>
               <DialogHeader>
-                <span className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 mb-1 grid size-10 place-items-center rounded-xl">
+                <span className="bg-verified-bg text-verified mb-1 grid size-10 place-items-center rounded-xl">
                   <Check size={19} />
                 </span>
-                <p className="text-muted-foreground text-[11px] font-semibold tracking-wide">
+                <p className="text-muted-foreground text-2xs font-semibold tracking-wide">
                   KEY CREATED
                 </p>
                 <DialogTitle>Copy your secret now</DialogTitle>
@@ -252,10 +252,10 @@ export default function ApiKeysPage() {
           ) : (
             <>
               <DialogHeader>
-                <span className="bg-brand/10 text-brand mb-1 grid size-10 place-items-center rounded-xl">
+                <span className="bg-brand/10 text-brand-text mb-1 grid size-10 place-items-center rounded-xl">
                   <KeyRound size={19} />
                 </span>
-                <p className="text-muted-foreground text-[11px] font-semibold tracking-wide">
+                <p className="text-muted-foreground text-2xs font-semibold tracking-wide">
                   NEW API KEY
                 </p>
                 <DialogTitle>Create an API key</DialogTitle>
@@ -298,9 +298,9 @@ export default function ApiKeysPage() {
                           title={scope.description}
                           onClick={() => toggleScope(scope.name)}
                           className={cn(
-                            "inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[11px] transition-colors",
+                            "inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-2xs transition-colors",
                             active
-                              ? "border-brand/40 bg-brand/10 text-brand"
+                              ? "border-brand/40 bg-brand/10 text-brand-text"
                               : "text-muted-foreground hover:bg-muted",
                           )}
                         >
@@ -310,7 +310,7 @@ export default function ApiKeysPage() {
                     })}
                   </div>
                 </div>
-                {createError ? <p className="text-sm text-red-600">{createError}</p> : null}
+                {createError ? <p className="text-sm text-critical">{createError}</p> : null}
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={resetCreate}>

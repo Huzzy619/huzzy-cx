@@ -184,9 +184,18 @@ function seedDeskOffer({
   organisationId,
   agentEmail,
   interactionStatus = "in_progress",
+  assignmentStatus = "offered",
+  ageSeconds = 0,
+  simulation = true,
 }: {
   organisationId: string;
   agentEmail: string;
+  /** offered (default) | accepted | ended — ended/accepted count as "handled by this agent". */
+  assignmentStatus?: string;
+  /** Pretend the offer was made this many seconds ago (to test expiry). */
+  ageSeconds?: number;
+  /** Simulation conversation (default) or a real one that counts in analytics. */
+  simulation?: boolean;
   /** in_progress = a live human call (wrap-up allowed); active = still with the AI (wrap-up refused). */
   interactionStatus?: string;
 }) {
@@ -234,7 +243,7 @@ interaction = Interaction.objects.create(
     status=${JSON.stringify(interactionStatus)},
     from_number="+2348099990000",
     customer_ref="E2E Customer",
-    is_simulation=True,
+    is_simulation=${simulation ? "True" : "False"},
 )
 # A voice session gives the offer a real LiveKit room and an AI decision trace for the desk to show.
 from django.utils import timezone
@@ -253,8 +262,21 @@ assignment = InteractionAssignment.objects.create(
     interaction=interaction,
     agent=profile,
     queue=queue,
-    status=InteractionAssignment.Status.OFFERED,
+    status=${JSON.stringify(assignmentStatus)},
 )
+if ${Number(ageSeconds) || 0}:
+    from datetime import timedelta as _td
+    InteractionAssignment.objects.filter(pk=assignment.pk).update(created_at=timezone.now() - _td(seconds=${Number(ageSeconds) || 0}))
+# Same frame the escalation service publishes, so the desk hears about it live (S25).
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+layer = get_channel_layer()
+if layer is not None and ${JSON.stringify(assignmentStatus)} == "offered":
+    async_to_sync(layer.group_send)(f"agent.{profile.id}.workspace", {
+        "type": "workspace.frame",
+        "frame": "offer.created",
+        "payload": {"assignment_id": str(assignment.id), "interaction_id": str(interaction.id)},
+    })
 print(json.dumps({
     "interaction_id": str(interaction.id),
     "assignment_id": str(assignment.id),
@@ -336,6 +358,10 @@ type SeedInteractionArgs = {
   durationSeconds?: number;
   disposition?: string;
   customerName?: string;
+  /** Create this many identical interactions in one call (for partial-data tests). */
+  count?: number;
+  /** Leave started_at/answered_at/ended_at empty (a queued or ringing conversation). */
+  notStarted?: boolean;
 };
 
 function seedCustomerInteraction({
@@ -345,6 +371,8 @@ function seedCustomerInteraction({
   durationSeconds = 125,
   disposition = "resolved",
   customerName = "Ada Customer",
+  count = 1,
+  notStarted = false,
 }: SeedInteractionArgs) {
   const script = `
 import json
@@ -379,22 +407,23 @@ CustomerIdentifier.objects.get_or_create(
 status = ${JSON.stringify(status)}
 started = timezone.now() - timedelta(seconds=${durationSeconds} + 60)
 finished = status in ("completed", "abandoned")
-interaction = Interaction.objects.create(
-    organisation=org,
-    contact_centre=centre,
-    queue=queue,
-    customer=customer,
-    channel=Interaction.Channel.VOICE,
-    direction=Interaction.Direction.INBOUND,
-    status=status,
-    from_number=phone,
-    customer_ref=${JSON.stringify(customerName)},
-    is_simulation=${simulation ? "True" : "False"},
-    started_at=started,
-    answered_at=started + timedelta(seconds=5),
-    ended_at=(started + timedelta(seconds=${durationSeconds})) if finished else None,
-    disposition_code=${JSON.stringify(disposition)} if finished else "",
-)
+for _ in range(${Math.max(1, Number(count) || 1)}):
+  interaction = Interaction.objects.create(
+      organisation=org,
+      contact_centre=centre,
+      queue=queue,
+      customer=customer,
+      channel=Interaction.Channel.VOICE,
+      direction=Interaction.Direction.INBOUND,
+      status=status,
+      from_number=phone,
+      customer_ref=${JSON.stringify(customerName)},
+      is_simulation=${simulation ? "True" : "False"},
+      started_at=${notStarted ? "None" : "started"},
+      answered_at=${notStarted ? "None" : "started + timedelta(seconds=5)"},
+      ended_at=${notStarted ? "None" : `(started + timedelta(seconds=${durationSeconds})) if finished else None`},
+      disposition_code=${JSON.stringify(disposition)} if finished else "",
+  )
 print(json.dumps({
     "customer_id": str(customer.id),
     "interaction_id": str(interaction.id),
@@ -431,6 +460,86 @@ row = QualityEvaluation.objects.create(
 print(json.dumps({"evaluation_id": str(row.id)}))
 `;
   return parseJson(djangoShell(script));
+}
+
+/** Set a member's role directly (e.g. an unmapped role, to test that the console fails closed). */
+function setMembershipRole({ email, role }: { email: string; role: string }) {
+  const script = `
+from apps.identity.models import OrganisationMembership
+n = OrganisationMembership.objects.filter(user__email__iexact=${JSON.stringify(email)}).update(role=${JSON.stringify(role)})
+print(n)
+`;
+  return lastLine(djangoShell(script));
+}
+
+/** Create `count` distinct customers named `${prefix} 1…N` (for paging tests). */
+function seedCustomers({ organisationId, count, prefix }: { organisationId: string; count: number; prefix: string }) {
+  const script = `
+from apps.customers.models import Customer
+from apps.organisations.models import Organisation
+org = Organisation.objects.get(pk=${JSON.stringify(organisationId)})
+prefix = ${JSON.stringify(prefix)}
+Customer.objects.bulk_create([
+    Customer(organisation=org, display_name=f"{prefix} {n}", external_reference=f"{prefix.lower().replace(' ', '-')}-{n}")
+    for n in range(1, ${Math.max(1, Number(count) || 1)} + 1)
+])
+print(Customer.objects.filter(organisation=org, display_name__startswith=prefix).count())
+`;
+  return lastLine(djangoShell(script));
+}
+
+/** An unread in-app notification for a user (for inbox / optimistic mark-read tests). */
+function seedNotification({
+  organisationId,
+  email,
+  title,
+  count = 1,
+}: {
+  organisationId: string;
+  email: string;
+  title: string;
+  count?: number;
+}) {
+  const script = `
+from datetime import timedelta
+from django.utils import timezone
+from apps.identity.models import User
+from apps.notifications.models import NotificationInboxItem
+user = User.objects.get(email__iexact=${JSON.stringify(email)})
+for n in range(${Math.max(1, Number(count) || 1)}):
+    row = NotificationInboxItem.objects.create(
+        organisation_id=${JSON.stringify(organisationId)},
+        user=user,
+        title=${JSON.stringify(title)} if n == 0 else f"{${JSON.stringify(title)}} #{n + 1}",
+        body="",
+        payload={},
+        expires_at=timezone.now() + timedelta(days=7),
+    )
+# The notification router publishes this frame for in-app items (S25).
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+layer = get_channel_layer()
+if layer is not None:
+    async_to_sync(layer.group_send)(f"user.{user.id}.workspace", {
+        "type": "workspace.frame",
+        "frame": "notification.toast",
+        "payload": {"id": str(row.id), "title": row.title},
+    })
+print(row.id)
+`;
+  return lastLine(djangoShell(script));
+}
+
+/** Change a conversation's status through the ORM (post_save publishes interaction.updated). */
+function updateInteraction({ interactionId, status }: { interactionId: string; status: string }) {
+  const script = `
+from apps.interactions.models import Interaction
+row = Interaction.objects.get(pk=${JSON.stringify(interactionId)})
+row.status = ${JSON.stringify(status)}
+row.save(update_fields=["status", "updated_at"])
+print(row.status)
+`;
+  return lastLine(djangoShell(script));
 }
 
 export default defineConfig({
@@ -471,7 +580,7 @@ export default defineConfig({
         "db:totpCode"(args: { secret: string; stepOffset?: number }) {
           return totpCode(args);
         },
-        "db:seedDeskOffer"(args: { organisationId: string; agentEmail: string; interactionStatus?: string }) {
+        "db:seedDeskOffer"(args: { organisationId: string; agentEmail: string; interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean }) {
           return seedDeskOffer(args);
         },
         "db:seedApproval"(args: { organisationId: string; initiatorEmail: string }) {
@@ -482,6 +591,31 @@ export default defineConfig({
         },
         "db:seedQualityReview"(args: { organisationId: string; interactionId: string; score?: number; rubric?: string }) {
           return seedQualityReview(args);
+        },
+        "db:seedNotification"(args: { organisationId: string; email: string; title: string; count?: number }) {
+          return seedNotification(args);
+        },
+        "db:updateInteraction"(args: { interactionId: string; status: string }) {
+          return updateInteraction(args);
+        },
+        "db:seedQueue"(args: { organisationId: string; name: string }) {
+          return lastLine(
+            djangoShell(`from apps.contact_centres.models import ContactCentre, Queue
+centre = ContactCentre.objects.filter(organisation_id=${JSON.stringify(args.organisationId)}).first()
+row, _ = Queue.objects.get_or_create(organisation_id=${JSON.stringify(args.organisationId)}, contact_centre=centre, name=${JSON.stringify(args.name)})
+print(row.id)`),
+          );
+        },
+        "db:expireStaleOffers"() {
+          return lastLine(
+            djangoShell("from asgiref.sync import async_to_sync\nfrom apps.routing.services.desk import expire_stale_offers\nprint(async_to_sync(expire_stale_offers)())"),
+          );
+        },
+        "db:seedCustomers"(args: { organisationId: string; count: number; prefix: string }) {
+          return seedCustomers(args);
+        },
+        "db:setMembershipRole"(args: { email: string; role: string }) {
+          return setMembershipRole(args);
         },
         log(message: string) {
           console.log(message);

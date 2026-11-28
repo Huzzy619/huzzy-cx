@@ -13,6 +13,7 @@ import {
   type Principal as PrincipalResponse,
   type TokenResponse,
 } from "@/lib/api";
+import { setWorkspaceTimeZone } from "@/lib/format";
 import { landingForRole, personaForRole } from "@/lib/roles";
 import type { Persona } from "@/lib/persona";
 
@@ -37,6 +38,8 @@ export type SessionPrincipal = {
   phoneNumber: string | null;
   mfaEnabled: boolean;
   emailVerified: boolean;
+  /** Organisation default_timezone; dates render in it (CMP-64). */
+  timeZone: string | null;
 };
 
 type SessionState = {
@@ -58,7 +61,8 @@ function toPrincipal(
   me: PrincipalResponse,
   organisation: OrganisationRecord | null,
 ): SessionPrincipal {
-  const role = me.role ?? "agent";
+  // No role means no workspace: personaForRole("") fails closed (IA-02).
+  const role = me.role ?? "";
   return {
     userId: me.user_id,
     email: me.email ?? "",
@@ -71,6 +75,7 @@ function toPrincipal(
     phoneNumber: me.phone_number ?? null,
     mfaEnabled: Boolean(me.mfa_enabled),
     emailVerified: me.email_verified ?? true,
+    timeZone: organisation?.default_timezone || null,
   };
 }
 
@@ -95,6 +100,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         .catch(() => [] as OrganisationChoice[]),
     ]);
     const principal = toPrincipal(me, organisation);
+    setWorkspaceTimeZone(principal.timeZone);
     set({ status: "ready", principal, organisations });
     return principal;
   },

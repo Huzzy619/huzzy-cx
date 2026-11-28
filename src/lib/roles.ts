@@ -21,8 +21,9 @@ export const ROLE_LABEL: Record<string, string> = {
 export const INVITE_ROLES = ["admin", "supervisor", "agent", "qa", "finance"] as const;
 
 export function personaForRole(role: string | null | undefined): Persona {
-  if (!role) return "agent";
-  return ROLE_PERSONA[role] ?? "agent";
+  // Fail closed (IA-02): an unknown or missing role never gets a workspace by default.
+  if (!role) return "unrecognised";
+  return ROLE_PERSONA[role] ?? "unrecognised";
 }
 
 export function landingForRole(role: string | null | undefined) {

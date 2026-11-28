@@ -23,3 +23,30 @@ describe("Settings · Organisation", () => {
     });
   });
 });
+
+describe("Settings · Organisation · unsaved changes (INT-44)", () => {
+  it("Save is disabled until something changes, and leaving with unsaved edits asks first", () => {
+    cy.loginSession("owner").then(() => {
+      cy.visitApp("/app/settings/organisation");
+      cy.get('[data-cy="org-name"]').should("not.have.value", "");
+      cy.contains("button", /Save organisation|Save/i).should("be.disabled");
+
+      cy.get('[data-cy="org-name"]').type(" edited");
+      cy.contains("button", /Save organisation|Save/i).should("be.enabled");
+
+      // Decline: stay on the page with the edit intact.
+      cy.window().then((win) => {
+        cy.stub(win, "confirm").as("confirm").returns(false);
+      });
+      cy.get("aside").contains("a", "Team").click();
+      cy.get("@confirm").should("have.been.calledOnce");
+      cy.location("pathname").should("eq", "/app/settings/organisation");
+      cy.get('[data-cy="org-name"]').invoke("val").should("match", / edited$/);
+
+      // Accept: navigate away.
+      cy.get("@confirm").invoke("returns", true);
+      cy.get("aside").contains("a", "Team").click();
+      cy.location("pathname").should("eq", "/app/settings/team");
+    });
+  });
+});

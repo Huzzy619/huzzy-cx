@@ -164,13 +164,13 @@ export default function VoiceAgentsPage() {
             {!centres.length ? (
               <p className="text-muted-foreground text-sm">
                 Add a contact centre first.{" "}
-                <Link href="/app/settings/contact-centres" className="text-brand font-medium hover:underline">
+                <Link href="/app/settings/contact-centres" className="text-brand-text font-medium hover:underline">
                   Open contact centres
                 </Link>
               </p>
             ) : null}
             {createError ? (
-              <p role="alert" className="text-sm text-red-600">
+              <p role="alert" className="text-sm text-critical">
                 {createError}
               </p>
             ) : null}

@@ -466,7 +466,7 @@ Cypress.Commands.add("totpCode", (secret: string) => {
 
 Cypress.Commands.add(
   "seedDeskOffer",
-  (session: AuthSession, options: { interactionStatus?: string } = {}) => {
+  (session: AuthSession, options: { interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean } = {}) => {
     return cy.task<SeedOffer>("db:seedDeskOffer", {
       organisationId: session.organisationId,
       agentEmail: session.email,
@@ -582,3 +582,40 @@ Cypress.Commands.add(
     });
   },
 );
+
+/**
+ * Run axe-core in the page (no cypress-axe: it doesn't support Cypress 16).
+ * Fails listing each violation's rule, impact and first target. Defaults to serious + critical impacts.
+ */
+Cypress.Commands.add(
+  "checkA11y",
+  (options: { rules?: string[]; impacts?: string[]; context?: string; exclude?: string[] } = {}) => {
+    const impacts = options.impacts ?? ["serious", "critical"];
+    cy.readFile("node_modules/axe-core/axe.min.js", { log: false }).then((source: string) =>
+      cy.window({ log: false }).then((win) => {
+        const w = win as unknown as { axe?: { run: (ctx: unknown, opts: unknown) => Promise<{ violations: AxeViolation[] }> } };
+        if (!w.axe) win.eval(source);
+        const runOnly = options.rules ? { type: "rule", values: options.rules } : undefined;
+        return cy
+          .wrap(
+            w.axe!.run(
+              { include: [options.context ?? "html"], exclude: (options.exclude ?? []).map((sel) => [sel]) },
+              runOnly ? { runOnly } : {},
+            ),
+            { log: false, timeout: 30000 },
+          )
+          .then((result) => {
+            const violations = (result as { violations: AxeViolation[] }).violations.filter((v) =>
+              impacts.includes(v.impact ?? ""),
+            );
+            const summary = violations
+              .map((v) => `${v.id} (${v.impact}) ×${v.nodes.length}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)
+              .join("\n");
+            expect(violations.length, `axe violations\n${summary}`).to.eq(0);
+          });
+      }),
+    );
+  },
+);
+
+type AxeViolation = { id: string; impact?: string; nodes: { target: string[] }[] };

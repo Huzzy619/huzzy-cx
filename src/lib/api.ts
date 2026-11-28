@@ -239,7 +239,35 @@ export function tenantApi<T>(path: string, init: RequestInit = {}) {
   return api<T>(tenantPath(path), init);
 }
 
+const ALL_PAGES_SIZE = 100;
+/** Safety cap when following pages: 20 × 100 rows. Lists that can exceed it need server paging (useServerList). */
+const ALL_PAGES_MAX = 20;
+
+/**
+ * Every row of a list. The API pages everything (default 20 per page), so a bare GET silently returned only
+ * the first 20 rows. Without an explicit `page_size` this follows pages until the server's `count` is
+ * reached. With an explicit `page_size` it returns exactly that one page (the caller asked for a slice).
+ */
 export async function tenantPage<T>(path: string, init: RequestInit = {}) {
+  if (/[?&]page_size=/.test(path)) {
+    const page = await tenantApi<Page<T>>(path, init);
+    return page.items ?? [];
+  }
+  const separator = path.includes("?") ? "&" : "?";
+  const rows: T[] = [];
+  for (let pageNumber = 1; pageNumber <= ALL_PAGES_MAX; pageNumber += 1) {
+    const page = await tenantApi<Page<T>>(`${path}${separator}page=${pageNumber}&page_size=${ALL_PAGES_SIZE}`, init);
+    const items = page.items ?? [];
+    rows.push(...items);
+    const total = typeof page.count === "number" ? page.count : rows.length;
+    if (!items.length || rows.length >= total) break;
+  }
+  return rows;
+}
+
+/** One page plus the server's total, so callers can say when they show only part of the data (CMP-23). */
+export async function tenantPageWithTotal<T>(path: string, init: RequestInit = {}) {
   const page = await tenantApi<Page<T>>(path, init);
-  return page.items ?? [];
+  const items = page.items ?? [];
+  return { items, total: typeof page.count === "number" ? page.count : items.length };
 }

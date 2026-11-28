@@ -5,8 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { tenantApi } from "@/lib/api";
-import { formatDuration, humanize } from "@/lib/format";
-import { CHANNEL_LABEL, interactionSeconds, loadInteractions, type InteractionRow } from "@/lib/interactions";
+import { formatDate, formatDuration, humanize } from "@/lib/format";
+import { PartialNotice } from "@/components/console/partial-notice";
+import { CHANNEL_LABEL, interactionSeconds, loadInteractionsWithTotal, type InteractionRow } from "@/lib/interactions";
 import { cn } from "@/lib/utils";
 
 const RANGES = [
@@ -22,10 +23,14 @@ export default function ReportsPage() {
   const [busy, setBusy] = useState(false);
   const [range, setRange] = useState<(typeof RANGES)[number]["key"]>("30");
   const [includeSim, setIncludeSim] = useState(false);
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
-    loadInteractions()
-      .then(setRows)
+    loadInteractionsWithTotal()
+      .then((page) => {
+        setRows(page.rows);
+        setTotal(page.total);
+      })
       .catch(() => setError("Could not load report data. Try again in a moment."))
       .finally(() => setLoading(false));
   }, []);
@@ -36,26 +41,42 @@ export default function ReportsPage() {
     return rows.filter((row) => (includeSim || !row.is_simulation) && new Date(row.started_at ?? 0).getTime() >= since);
   }, [rows, range, includeSim]);
 
-  const stats = useMemo(() => {
-    const finished = scoped.filter((row) => ["completed", "abandoned", "failed"].includes(row.status));
-    const resolved = finished.filter((row) => row.disposition_code === "resolved").length;
-    const escalated = finished.filter((row) => row.disposition_code === "escalated").length;
-    const durations = scoped.map(interactionSeconds).filter((v): v is number => v != null);
-    return {
-      total: scoped.length,
-      resolvedRate: finished.length ? Math.round((resolved / finished.length) * 100) : null,
-      escalatedRate: finished.length ? Math.round((escalated / finished.length) * 100) : null,
-      avgDuration: durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : null,
+  // Headline figures come from the server over the whole range (INS-10), never from one page of rows.
+  const [server, setServer] = useState<{
+    conversations: number;
+    ai_resolved_rate: number | null;
+    escalated_rate: number | null;
+    avg_handle_seconds: number | null;
+  } | null>(null);
+  useEffect(() => {
+    const days = RANGES.find((r) => r.key === range)?.days ?? 0;
+    const to = new Date();
+    const from = days ? new Date(to.getTime() - days * 86_400_000) : new Date("2000-01-01T00:00:00Z");
+    const qs = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), include_simulation: String(includeSim) });
+    let cancelled = false;
+    setServer(null);
+    tenantApi<{ current: NonNullable<typeof server> }>(`/analytics/summary?${qs.toString()}`)
+      .then((body) => !cancelled && setServer(body.current))
+      .catch(() => !cancelled && setError("Could not load report figures. Try again in a moment."));
+    return () => {
+      cancelled = true;
     };
-  }, [scoped]);
+  }, [range, includeSim]);
+  const stats = {
+    total: server?.conversations ?? null,
+    resolvedRate: server?.ai_resolved_rate ?? null,
+    escalatedRate: server?.escalated_rate ?? null,
+    avgDuration: server?.avg_handle_seconds ?? null,
+  };
 
   const daily = useMemo(() => {
-    const span = range === "7" ? 7 : 14;
+    // One bar per day of the range (INS-14). "All time" shows the last 30 days.
+    const span = range === "7" ? 7 : 30;
     const buckets = Array.from({ length: span }, (_, i) => {
       const d = new Date();
       d.setHours(0, 0, 0, 0);
       d.setDate(d.getDate() - (span - 1 - i));
-      return { key: d.toDateString(), label: d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }), count: 0 };
+      return { key: d.toDateString(), label: formatDate(d, { year: undefined }), day: d.getDate(), count: 0 };
     });
     for (const row of scoped) {
       const day = new Date(row.started_at ?? 0);
@@ -138,11 +159,12 @@ export default function ReportsPage() {
           Include Simulation tests
         </label>
       </div>
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      <PartialNotice shown={rows.length} total={total} hint="These figures cover only those conversations, whatever range you pick." />
+      {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Conversations" value={loading ? "…" : String(stats.total)} />
-        <Stat label="Resolved" value={stats.resolvedRate == null ? "—" : `${stats.resolvedRate}%`} hint="of finished conversations" />
-        <Stat label="Escalated to a person" value={stats.escalatedRate == null ? "—" : `${stats.escalatedRate}%`} hint="of finished conversations" />
+        <Stat label="Conversations" value={stats.total === null ? "…" : String(stats.total)} />
+        <Stat label="AI resolved" value={stats.resolvedRate == null ? "—" : `${Math.round(stats.resolvedRate)}%`} hint="finished with no person, outcome resolved" />
+        <Stat label="Escalated to a person" value={stats.escalatedRate == null ? "—" : `${Math.round(stats.escalatedRate)}%`} hint="of finished conversations" />
         <Stat label="Average duration" value={formatDuration(stats.avgDuration)} />
       </div>
 
@@ -159,18 +181,18 @@ export default function ReportsPage() {
               {daily.map((day) => {
                 const max = Math.max(1, ...daily.map((d) => d.count));
                 return (
-                  <div key={day.key} className="group flex h-full flex-1 flex-col items-center justify-end gap-1">
-                    <span className="text-muted-foreground text-[11px] tabular-nums opacity-0 group-hover:opacity-100">{day.count}</span>
+                  <div key={day.key} data-cy="day-bar" className="group flex h-full flex-1 flex-col items-center justify-end gap-1">
+                    <span className="text-muted-foreground text-2xs tabular-nums opacity-0 group-hover:opacity-100">{day.count}</span>
                     <div className="bg-brand w-full min-w-1 rounded-t" style={{ height: `${(day.count / max) * 100}%`, minHeight: day.count ? 4 : 1, opacity: day.count ? 1 : 0.25 }} />
-                    <span className="text-muted-foreground text-[10px]">{day.label.split(" ")[0]}</span>
+                    <span className="text-muted-foreground text-2xs">{day.day}</span>
                   </div>
                 );
               })}
             </div>
           </section>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Breakdown title="By channel" rows={byChannel} total={stats.total} />
-            <Breakdown title="How they ended" rows={byOutcome} total={stats.total} />
+            <Breakdown title="By channel" rows={byChannel} total={scoped.length} />
+            <Breakdown title="How they ended" rows={byOutcome} total={scoped.length} />
           </div>
         </>
       )}

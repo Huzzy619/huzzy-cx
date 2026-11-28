@@ -1,4 +1,6 @@
-/** Settings pages are reached from the sidebar's Settings group, the single navigation for them. */
+import { SettingsFrame } from "@/components/console/settings-frame";
+
+/** Settings pages share the settings sub-nav; the hub (/app/settings) renders full width. */
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
-  return <div className="space-y-6">{children}</div>;
+  return <SettingsFrame>{children}</SettingsFrame>;
 }

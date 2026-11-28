@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ToolCard, type ToolCardItem } from "@/components/tool-card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { WRAP_UP_CODES, type ScreenPop } from "@/lib/desk";
+import { loadDispositions, WRAP_UP_CODES, type ScreenPop } from "@/lib/desk";
 
 const STATUS_MAP: Record<string, string> = { success: "succeeded", requested: "pending", pending: "pending" };
 
@@ -34,6 +34,22 @@ export function ToolsAndWrapUp({
   onNotes: (value: string) => void;
   onConfirm: () => void;
 }) {
+  // Outcomes come from the workspace catalogue (INT-71); the built-in list is only a fallback.
+  const [outcomes, setOutcomes] = useState<{ value: string; label: string }[]>(
+    WRAP_UP_CODES.map((option) => ({ value: option.value, label: option.label })),
+  );
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    loadDispositions()
+      .then((rows) => {
+        if (!cancelled && rows.length) setOutcomes(rows.map((row) => ({ value: row.code, label: row.label })));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
   const cards: ToolCardItem[] = (pop?.tools ?? []).map((tool, index) => ({
     id: `${tool.tool_name}-${index}`,
     tool_name: tool.tool_name,
@@ -48,7 +64,7 @@ export function ToolsAndWrapUp({
 
   return (
     <aside aria-label="Tools and wrap-up" className="space-y-4">
-      <section data-cy="desk-tools" className="bg-card space-y-3 rounded-2xl border p-4">
+      <section data-cy="desk-tools" className="bg-card space-y-3 rounded-xl border p-4">
         <h2 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">What the AI already did</h2>
         {cards.length === 0 ? (
           <p className="text-muted-foreground text-sm">
@@ -70,7 +86,7 @@ export function ToolsAndWrapUp({
             onConfirm();
           }
         }}
-        className="bg-card space-y-3 rounded-2xl border p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="bg-card space-y-3 rounded-xl border p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <h2 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">{ended ? "After-call wrap-up" : "Wrap-up"}</h2>
         {!active ? (
@@ -86,7 +102,7 @@ export function ToolsAndWrapUp({
                   <SelectValue placeholder="Choose an outcome…" />
                 </SelectTrigger>
                 <SelectContent>
-                  {WRAP_UP_CODES.map((option) => (
+                  {outcomes.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {option.label}
                     </SelectItem>
@@ -101,7 +117,7 @@ export function ToolsAndWrapUp({
               <Textarea id="wrap-up-notes" data-cy="wrap-up-notes" rows={4} value={notes} onChange={(event) => onNotes(event.target.value)} placeholder="What was agreed, and anything the next person should know." />
             </div>
             {error ? (
-              <p role="alert" className="text-sm text-red-600">
+              <p role="alert" className="text-sm text-critical">
                 {error}
               </p>
             ) : null}

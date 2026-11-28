@@ -1,5 +1,9 @@
-import { cn } from "@/lib/utils";
+"use client";
 
+import { cn } from "@/lib/utils";
+import { useRecordTitle } from "@/stores/record-titles";
+
+/** Page title block. On a record's page the title also names that record in the breadcrumb (IA-70). */
 export function PageHeader({
   title,
   description,
@@ -13,6 +17,7 @@ export function PageHeader({
   actions?: React.ReactNode;
   className?: string;
 }) {
+  useRecordTitle(title);
   return (
     <div
       className={cn(

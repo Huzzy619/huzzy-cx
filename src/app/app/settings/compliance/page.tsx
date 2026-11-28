@@ -1,5 +1,6 @@
 "use client";
 
+import { getWorkspaceTimeZone } from "@/lib/format";
 import { Download, ScrollText, Shield } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -36,6 +37,7 @@ function formatWhen(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString(undefined, {
+    timeZone: getWorkspaceTimeZone(),
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -142,7 +144,7 @@ export default function CompliancePage() {
         }
       />
 
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
 
       <section className="grid gap-3 sm:grid-cols-3">
         <PolicyCard
@@ -304,7 +306,7 @@ function PolicyCard({
   tone?: "pending" | "live";
 }) {
   return (
-    <div className="rounded-2xl border bg-card p-4 shadow-sm">
+    <div className="rounded-xl border bg-card p-4 shadow-sm">
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-semibold">{title}</p>
         <Badge variant={tone === "live" ? "secondary" : "outline"}>{status}</Badge>

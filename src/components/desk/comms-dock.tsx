@@ -84,30 +84,39 @@ function DockControls({
   return (
     <>
       {unstable ? (
-        <div role="status" className="absolute inset-x-0 bottom-full flex items-center gap-2 border-t border-amber-500/40 bg-amber-500/15 px-4 py-1.5 text-xs text-amber-900 dark:text-amber-200">
+        <div role="status" className="absolute inset-x-0 bottom-full flex items-center gap-2 border-t border-degraded/40 bg-degraded-bg px-4 py-1.5 text-xs text-degraded">
           <TriangleAlert size={13} /> Audio is unstable. Stay on the line; the call reconnects automatically. Check your network if it keeps happening.
         </div>
       ) : null}
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold">{who}</p>
         <p className="text-muted-foreground text-xs">
-          <span data-cy="dock-state" className={cn("font-medium", state === ConnectionState.Connected && "text-emerald-600 dark:text-emerald-400")}>
+          <span data-cy="dock-state" className={cn("font-medium", state === ConnectionState.Connected && "text-verified")}>
             {STATE_LABEL[state] ?? "Connecting"}
           </span>{" "}
           · <span className="tabular-nums">{formatClock(seconds)}</span>
         </p>
       </div>
       {micProblem ? (
-        <span data-cy="dock-mic-problem" role="alert" className="max-w-56 text-xs text-amber-800 dark:text-amber-300">
+        <span data-cy="dock-mic-problem" role="alert" className="max-w-56 text-xs text-degraded">
           {micProblem}
         </span>
       ) : null}
-      <span data-cy="dock-quality" className={cn("hidden rounded-full border px-2.5 py-1 text-xs sm:inline", unstable && "border-amber-500/50 text-amber-800 dark:text-amber-300")}>
+      <span data-cy="dock-quality" className={cn("hidden rounded-full border px-2.5 py-1 text-xs sm:inline", unstable && "border-degraded/50 text-degraded")}>
         {QUALITY_LABEL[quality] ?? "Measuring audio…"}
       </span>
+      <DockShortcuts
+        onMute={() => void setMic(!isMicrophoneEnabled)}
+        onTransfer={onTransfer}
+        onEnd={() => {
+          void room.disconnect();
+          onEnd();
+        }}
+      />
       <div className="flex items-center gap-2">
         <Button
           data-cy="dock-mute"
+          title="Mute or unmute (Shift+M)"
           variant="outline"
           size="lg"
           aria-pressed={!isMicrophoneEnabled}
@@ -116,11 +125,12 @@ function DockControls({
           {isMicrophoneEnabled ? <Mic /> : <MicOff />}
           {isMicrophoneEnabled ? "Mute" : "Unmute"}
         </Button>
-        <Button data-cy="dock-transfer" variant="outline" size="lg" onClick={onTransfer}>
+        <Button data-cy="dock-transfer" title="Transfer (Shift+T)" variant="outline" size="lg" onClick={onTransfer}>
           <ArrowRightLeft /> Transfer
         </Button>
         <Button
           data-cy="dock-end"
+          title="End call (Shift+E)"
           variant="destructive"
           size="lg"
           onClick={() => {
@@ -192,4 +202,27 @@ export function CommsDock({
       )}
     </div>
   );
+}
+
+/** Dock keys (INT-12/15/16): Shift+M mute, Shift+T transfer, Shift+E end. Ignored while typing or in a dialog. */
+function DockShortcuts({ onMute, onTransfer, onEnd }: { onMute: () => void; onTransfer: () => void; onEnd: () => void }) {
+  const handlers = useRef({ onMute, onTransfer, onEnd });
+  handlers.current = { onMute, onTransfer, onEnd };
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const key = event.key.toLowerCase();
+      if (key === "m") handlers.current.onMute();
+      else if (key === "t") handlers.current.onTransfer();
+      else if (key === "e") handlers.current.onEnd();
+      else return;
+      event.preventDefault();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return null;
 }

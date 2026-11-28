@@ -37,7 +37,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
           type="button"
           variant="ghost"
           size="sm"
-          aria-label="Change theme"
+          aria-label={`${label} theme, change theme`}
           className={cn("gap-1.5 text-muted-foreground", className)}
         >
           <CurrentIcon size={16} />
@@ -53,7 +53,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
           >
             <Icon size={15} />
             <span className="flex-1">{optionLabel}</span>
-            {theme === value && <Check size={13} className="text-brand" />}
+            {theme === value && <Check size={13} className="text-brand-text" />}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

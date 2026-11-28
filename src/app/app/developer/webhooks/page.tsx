@@ -99,7 +99,7 @@ export default function WebhooksPage() {
       <Card className="gap-0 overflow-hidden py-0" hidden={isPlanGated(portalError)}>
         {portalError ? (
           <CardContent className="space-y-1 px-4 py-6 text-sm">
-            <p role="alert" className="text-red-600">{portalError}</p>
+            <p role="alert" className="text-critical">{portalError}</p>
           </CardContent>
         ) : portalUrl ? (
           <iframe
@@ -130,7 +130,7 @@ export default function WebhooksPage() {
           ) : (
             groups.map((group) => (
               <div key={group} className="space-y-1.5">
-                <p className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">
+                <p className="text-muted-foreground text-2xs font-semibold tracking-wide uppercase">
                   {group}
                 </p>
                 <ul className="divide-y rounded-lg border">
@@ -162,7 +162,7 @@ function HealthBanner({ health }: { health: WebhookHealth | null }) {
 
   if (health.status === "healthy") {
     return (
-      <div className="flex items-center gap-2 rounded-xl border border-emerald-300/60 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200">
+      <div className="flex items-center gap-2 rounded-xl border border-verified/60 bg-verified-bg px-4 py-3 text-sm text-verified">
         <CheckCircle2 size={14} /> Webhook delivery is healthy.
         <Badge variant="outline" className="ml-auto">
           Last failure {relativeTime(health.last_failure_at)}
@@ -175,7 +175,7 @@ function HealthBanner({ health }: { health: WebhookHealth | null }) {
   return (
     <div
       role="alert"
-      className="flex items-start gap-2 rounded-xl border border-red-300/60 bg-red-500/10 px-4 py-3 text-sm text-red-900 dark:text-red-200"
+      className="flex items-start gap-2 rounded-xl border border-critical/60 bg-critical-bg px-4 py-3 text-sm text-critical"
     >
       <AlertTriangle size={14} className="mt-0.5 shrink-0" />
       <div className="space-y-0.5">

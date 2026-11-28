@@ -1,5 +1,6 @@
 "use client";
 
+import { enumLabel } from "@/lib/labels";
 import { ListOrdered, Plus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -145,8 +146,8 @@ export default function QueuesPage() {
           {
             key: "strategy",
             header: "Strategy",
-            searchValue: (row) => row.routing_strategy,
-            cell: (row) => row.routing_strategy,
+            searchValue: (row) => enumLabel("routingStrategy", row.routing_strategy),
+            cell: (row) => enumLabel("routingStrategy", row.routing_strategy),
           },
           {
             key: "active",
@@ -209,7 +210,7 @@ export default function QueuesPage() {
                 Add a contact centre first.{" "}
                 <Link
                   href="/app/settings/contact-centres"
-                  className="text-brand font-medium hover:underline"
+                  className="text-brand-text font-medium hover:underline"
                 >
                   Open contact centres
                 </Link>

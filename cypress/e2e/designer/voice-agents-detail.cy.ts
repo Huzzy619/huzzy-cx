@@ -35,7 +35,8 @@ describe("Voice agent detail", () => {
         cy.visitApp(`/app/designer/voice-agents/${agent.id}`);
         cy.contains("button", /^Simulation$/i).click();
         cy.contains("button", /^Chat$/i).click();
-        cy.get('textarea[placeholder*="customer message" i]').should("be.visible").type(`${message}{enter}`);
+        // Typing only works once the agent has loaded; before that the box is disabled, not silently ignored.
+        cy.get('textarea[placeholder*="customer message" i]').should("be.visible").and("be.enabled").type(`${message}{enter}`);
       });
     });
   };
@@ -60,6 +61,24 @@ describe("Voice agent detail", () => {
     cy.wait("@testChat");
     cy.contains('[role="alert"]', "The AI model did not answer").should("be.visible");
     cy.get('textarea[placeholder*="customer message" i]').should("have.value", "Hello, are you there?");
+  });
+
+  it("the chat box is disabled until the agent has loaded, so Enter is never silently dropped", () => {
+    cy.loginSession("owner").then((session) => {
+      cy.createPublishedVoiceAgent(session, `Slow chat ${Date.now()}`).then((agent) => {
+        cy.intercept("GET", `**/voice-agents/${agent.id}`, (req) => {
+          req.on("response", (res) => {
+            res.setDelay(3000);
+          });
+        }).as("loadAgent");
+        cy.visitApp(`/app/designer/voice-agents/${agent.id}`);
+        cy.contains("button", /^Simulation$/i).click();
+        cy.contains("button", /^Chat$/i).click();
+        cy.get('textarea[placeholder*="customer message" i]').should("be.disabled");
+        cy.wait("@loadAgent");
+        cy.get('textarea[placeholder*="customer message" i]').should("be.enabled");
+      });
+    });
   });
 
   it("shows what will be recorded, and exports scenarios for the LiveKit simulator", () => {

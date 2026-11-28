@@ -10,6 +10,8 @@ import { Timeline } from "@/components/desk/timeline";
 import { ToolsAndWrapUp } from "@/components/desk/tools-wrapup";
 import { TransferDialog } from "@/components/desk/transfer-dialog";
 import { ApiError, tenantApi } from "@/lib/api";
+import { onReconnect, subscribe, useRealtimeState } from "@/lib/realtime";
+import { ringForOffer } from "@/lib/offer-alert";
 import {
   loadInteractionContext,
   loadOffers,
@@ -62,6 +64,12 @@ export function DeskCanvas() {
   const [wrapError, setWrapError] = useState("");
   const [transferOpen, setTransferOpen] = useState(false);
   const [toast, setToast] = useState("");
+  const [expiredNotice, setExpiredNotice] = useState("");
+  useEffect(() => {
+    if (!expiredNotice) return;
+    const timer = window.setTimeout(() => setExpiredNotice(""), 10000);
+    return () => window.clearTimeout(timer);
+  }, [expiredNotice]);
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
 
@@ -115,12 +123,44 @@ export function DeskCanvas() {
     }
   }, []);
 
+  // Offers arrive by push (RT-20). Polling is only the fallback while the socket isn't live (RT §2).
+  const realtime = useRealtimeState((state) => state.state);
   useEffect(() => {
     if (phase !== "idle") return;
     void refreshOffers();
+    if (realtime === "live") return;
     const timer = window.setInterval(() => void refreshOffers(), OFFER_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [phase, refreshOffers]);
+  }, [phase, refreshOffers, realtime]);
+
+  useEffect(() => {
+    const created = subscribe("offer.created", () => {
+      void refreshOffers();
+      ringForOffer();
+    });
+    const cancelled = subscribe("offer.cancelled", (payload) => {
+      void refreshOffers();
+      // An offer that ran out is an amber notice, never a success (INT-62).
+      if (payload.reason === "timeout") setExpiredNotice("An offer timed out and went back to the queue.");
+    });
+    const expired = subscribe("offer.expired", () => void refreshOffers());
+    const reconnected = onReconnect(() => void refreshOffers());
+    return () => {
+      created();
+      cancelled();
+      expired();
+      reconnected();
+    };
+  }, [refreshOffers]);
+
+  // Tab title shows waiting offers so an agent on another tab notices (IA-71).
+  useEffect(() => {
+    const base = "Escalation desk · Kora";
+    document.title = phase === "idle" && offers.length ? `(${offers.length}) ${base}` : base;
+    return () => {
+      document.title = "Kora CX";
+    };
+  }, [offers.length, phase]);
 
   // Screen-pop and interaction context for the active conversation.
   const interactionId = active?.interactionId;
@@ -237,6 +277,11 @@ export function DeskCanvas() {
 
   return (
     <div className="space-y-4">
+      {expiredNotice ? (
+        <p data-cy="offer-expired-notice" role="status" className="border-degraded/40 bg-degraded-bg text-degraded rounded-lg border px-3 py-2 text-sm">
+          {expiredNotice}
+        </p>
+      ) : null}
       {phase === "idle" ? (
         <OfferList offers={offers} error={offersError} names={queueNames} contexts={contexts} busy={busy} onAccept={(offer) => void accept(offer)} onDecline={(offer) => void decline(offer)} />
       ) : null}

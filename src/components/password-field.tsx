@@ -35,7 +35,7 @@ export function PasswordField({
   const strengthColor = {
     weak: "text-destructive",
     fair: "text-warn",
-    good: "text-brand",
+    good: "text-brand-text",
     strong: "text-success",
     excellent: "text-success",
   }[strength];
@@ -84,7 +84,7 @@ export function PasswordField({
               <span
                 key={rule.id}
                 className={cn(
-                  "rounded-md border px-2 py-0.5 text-[11px] font-medium",
+                  "rounded-md border px-2 py-0.5 text-2xs font-medium",
                   rule.test(value)
                     ? "border-success/30 bg-success/10 text-success"
                     : "border-border text-muted-foreground",

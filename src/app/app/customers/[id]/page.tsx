@@ -53,7 +53,7 @@ export default function CustomerDetailPage() {
       </Link>
 
       {error ? (
-        <p role="alert" className="text-sm text-red-600">{error}</p>
+        <p role="alert" className="text-sm text-critical">{error}</p>
       ) : !customer ? (
         <div className="space-y-3">
           <Skeleton className="h-8 w-56" />
@@ -62,7 +62,7 @@ export default function CustomerDetailPage() {
       ) : (
         <>
           <div className="flex items-center gap-4">
-            <span className="bg-brand/10 text-brand grid size-14 place-items-center rounded-full text-lg font-semibold">
+            <span className="bg-brand/10 text-brand-text grid size-14 place-items-center rounded-full text-lg font-semibold">
               {initialsFor(customer.display_name)}
             </span>
             <PageHeader

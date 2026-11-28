@@ -138,7 +138,7 @@ export default function ApprovalDetailPage() {
           ) : null}
           {row?.interaction_id ? (
             <p className="text-sm">
-              <Link className="text-brand hover:underline" href={`/app/interactions/${row.interaction_id}`}>
+              <Link className="text-brand-text hover:underline" href={`/app/interactions/${row.interaction_id}`}>
                 Open the conversation →
               </Link>
             </p>
@@ -163,14 +163,14 @@ export default function ApprovalDetailPage() {
             </div>
           ) : null}
           {unknown ? (
-            <p className="text-sm text-amber-700 dark:text-amber-400">
+            <p className="text-sm text-degraded">
               Ledger state is UNKNOWN. Reconcile before assuming success or failure — Kora will
               not blind-retry.
             </p>
           ) : null}
-          {error ? <p className="text-sm text-red-600">{error}</p> : null}
+          {error ? <p className="text-sm text-critical">{error}</p> : null}
           {pending && !canDecide ? (
-            <p role="note" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+            <p role="note" className="rounded-lg border border-degraded/40 bg-degraded-bg px-3 py-2 text-sm text-degraded">
               This needs a decision from a {needed}. You’re signed in as {roleLabel(role)}, so you can review it but not approve or reject it.
               Invite one from Settings → Team if you don’t have one yet.
             </p>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedGuard } from "@/lib/use-unsaved-guard";
 import { useEffect, useState } from "react";
 
 import { Toast } from "@/components/action-dialog";
@@ -42,6 +43,15 @@ export default function OrganisationPage() {
       .finally(() => setLoading(false));
   }, [sessionReady]);
 
+  const dirty = Boolean(
+    record &&
+      (name !== (record.name ?? "") ||
+        country !== (record.country_code ?? "") ||
+        timezone !== (record.default_timezone ?? "") ||
+        billingEmail !== (record.billing_email ?? "")),
+  );
+  useUnsavedGuard(dirty);
+
   async function save() {
     setError("");
     try {
@@ -72,7 +82,7 @@ export default function OrganisationPage() {
         eyebrow="Settings"
         description="Workspace profile and billing contact."
       />
-      <Card className="rounded-2xl shadow-sm">
+      <Card className="rounded-xl shadow-sm">
         <CardHeader>
           <CardTitle>Company profile</CardTitle>
           <CardDescription>
@@ -124,13 +134,13 @@ export default function OrganisationPage() {
               Used for Paystack checkout and billing-related receipts.
             </p>
           </div>
-          {error ? <p className="text-sm text-red-600">{error}</p> : null}
+          {error ? <p className="text-sm text-critical">{error}</p> : null}
           {!canManage ? (
             <p className="text-muted-foreground text-xs">Only the owner can edit organisation details.</p>
           ) : null}
           <Button
             variant="brand"
-            disabled={loading || !canManage || !name.trim()}
+            disabled={loading || !canManage || !name.trim() || !dirty}
             onClick={() => void save()}
           >
             Save organisation

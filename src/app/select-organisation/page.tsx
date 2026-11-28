@@ -98,7 +98,7 @@ export default function SelectOrganisationPage() {
                 <small className="text-muted-foreground text-xs">{roleLabel(org.role)}</small>
               </span>
               {selected === org.organisation_id && (
-                <span className="bg-brand text-primary grid size-6 place-items-center rounded-full">
+                <span className="bg-brand text-on-brand grid size-6 place-items-center rounded-full">
                   <Check size={13} />
                 </span>
               )}

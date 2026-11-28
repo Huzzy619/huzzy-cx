@@ -1,5 +1,6 @@
 "use client";
 
+import { enumLabel } from "@/lib/labels";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -37,7 +38,7 @@ export default function AgentsPage() {
   return (
     <main className="space-y-6">
       <PageHeader title="Agents" description="Escalation agents in this organisation." />
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-critical">{error}</p> : null}
       <Table>
         <TableHeader>
           <TableRow>
@@ -61,16 +62,16 @@ export default function AgentsPage() {
                 <TableCell>
                   <Link
                     href={`/app/supervisor/agents/${row.id}`}
-                    className="hover:text-brand font-medium underline-offset-2 hover:underline"
+                    className="hover:text-brand-text font-medium underline-offset-2 hover:underline"
                   >
                     <div>{row.full_name || "Agent"}</div>
                     <div className="text-muted-foreground text-xs font-normal">{row.email}</div>
                   </Link>
                 </TableCell>
                 <TableCell>
-                  <Badge variant="outline">{row.status}</Badge>
+                  <Badge variant="outline">{enumLabel("agentStatus", row.status)}</Badge>
                 </TableCell>
-                <TableCell>{row.preferred_delivery}</TableCell>
+                <TableCell>{enumLabel("delivery", row.preferred_delivery)}</TableCell>
                 <TableCell>{row.max_concurrent_voice}</TableCell>
               </TableRow>
             ))

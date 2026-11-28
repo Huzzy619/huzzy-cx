@@ -38,7 +38,9 @@ export type Persona =
   | "designer"
   | "developer"
   | "admin"
-  | "finance";
+  | "finance"
+  /** A membership role the console doesn't know. Fails closed: profile only (IA-02). */
+  | "unrecognised";
 
 export interface PersonaMeta {
   id: Persona;
@@ -60,11 +62,12 @@ export const personas: PersonaMeta[] = [
 export const personaLanding: Record<Persona, string> = {
   owner: "/app",
   agent: "/app/workspace/omnichannel",
-  supervisor: "/app/supervisor/queues",
+  supervisor: "/app/supervisor",
   designer: "/app/designer/voice-agents",
   developer: "/app/developer/webhooks",
-  admin: "/app/settings/organisation",
+  admin: "/app/settings",
   finance: "/app/settings/billing",
+  unrecognised: "/app/profile",
 };
 
 export interface NavItem {
@@ -80,142 +83,65 @@ export interface NavGroup {
 }
 
 const overviewItem: NavItem = { label: "Overview", href: "/app", icon: Boxes };
+const home: NavGroup = { title: "Home", items: [overviewItem] };
+const build: NavGroup = {
+  title: "Build",
+  items: [
+    { label: "Voice agents", href: "/app/designer/voice-agents", icon: Headphones },
+    { label: "Workflows", href: "/app/designer/workflows", icon: Workflow },
+    { label: "Campaigns", href: "/app/designer/campaigns", icon: Megaphone },
+  ],
+};
+// The Floor holds queues and people (IA-30); their pages stay reachable from it.
+const operate: NavGroup = {
+  title: "Operate",
+  items: [
+    { label: "Floor", href: "/app/supervisor", icon: ListTodo },
+    { label: "Escalation desk", href: "/app/workspace/omnichannel", icon: Inbox },
+    { label: "Approvals", href: "/app/supervisor/approvals", icon: ShieldCheck },
+    { label: "Quality reviews", href: "/app/supervisor/qa-studio", icon: Radio },
+  ],
+};
+const conversations: NavItem = { label: "Conversations", href: "/app/interactions", icon: MessageSquare };
+const reports: NavItem = { label: "Reports", href: "/app/reports", icon: BarChart3 };
+const customers: NavItem = { label: "Customers", href: "/app/customers", icon: Users };
 
+const settingsEntry: NavItem = { label: "Settings", href: "/app/settings", icon: Settings2 };
+const developerEntry: NavItem = { label: "Developer", href: "/app/developer/api-keys", icon: Code2 };
+
+/** Sidebar groups per persona (persona_ia.md §3.2): at most five, daily work first. */
 export const navByPersona: Record<Persona, NavGroup[]> = {
-  owner: [
-    { title: "OVERVIEW", items: [overviewItem] },
-    {
-      title: "BUILD & MANAGE",
-      items: [
-        { label: "Voice agents", href: "/app/designer/voice-agents", icon: Headphones },
-        { label: "Workflows", href: "/app/designer/workflows", icon: Workflow },
-        { label: "Campaigns", href: "/app/designer/campaigns", icon: Megaphone },
-      ],
-    },
-    {
-      title: "ESCALATION",
-      items: [
-        { label: "Escalation desk", href: "/app/workspace/omnichannel", icon: Inbox },
-        { label: "History", href: "/app/workspace/history", icon: History },
-        { label: "Performance", href: "/app/workspace/performance", icon: BarChart3 },
-        { label: "Customers", href: "/app/customers", icon: Users },
-      ],
-    },
-    {
-      title: "OVERSIGHT",
-      items: [
-        { label: "Queues", href: "/app/supervisor/queues", icon: ListTodo },
-        { label: "Agents", href: "/app/supervisor/agents", icon: UserRound },
-        { label: "Quality reviews", href: "/app/supervisor/qa-studio", icon: Radio },
-        { label: "Approvals", href: "/app/supervisor/approvals", icon: ShieldCheck },
-      ],
-    },
-    {
-      title: "PLATFORM",
-      items: [
-        { label: "API keys", href: "/app/developer/api-keys", icon: KeyRound },
-        { label: "Webhooks", href: "/app/developer/webhooks", icon: Webhook },
-      ],
-    },
-    {
-      title: "SETTINGS",
-      items: SETTINGS_PAGES.map(({ label, href, icon }) => ({ label, href, icon })),
-    },
-    {
-      title: "INSIGHTS",
-      items: [
-        { label: "Activity", href: "/app/activity", icon: Activity },
-        { label: "Reports", href: "/app/reports", icon: BarChart3 },
-      ],
-    },
-  ],
+  owner: [home, build, operate, { title: "Insights", items: [conversations, reports, customers] }],
+  supervisor: [home, operate, { title: "Insights", items: [conversations, reports, customers] }],
   agent: [
-    { title: "OVERVIEW", items: [overviewItem] },
+    home,
     {
-      title: "ESCALATION",
+      title: "Work",
       items: [
         { label: "Escalation desk", href: "/app/workspace/omnichannel", icon: Inbox },
-        { label: "History", href: "/app/workspace/history", icon: History },
-        { label: "Performance", href: "/app/workspace/performance", icon: BarChart3 },
-        { label: "Customers", href: "/app/customers", icon: Users },
+        { label: "My conversations", href: "/app/interactions?view=mine", icon: History },
+        { label: "My performance", href: "/app/workspace/performance", icon: BarChart3 },
       ],
     },
+    { title: "Insights", items: [customers] },
   ],
-  supervisor: [
-    { title: "OVERVIEW", items: [overviewItem] },
-    {
-      title: "OVERSIGHT",
-      items: [
-        { label: "Queues", href: "/app/supervisor/queues", icon: ListTodo },
-        { label: "Agents", href: "/app/supervisor/agents", icon: UserRound },
-        { label: "Quality reviews", href: "/app/supervisor/qa-studio", icon: Radio },
-        { label: "Approvals", href: "/app/supervisor/approvals", icon: ShieldCheck },
-        { label: "Customers", href: "/app/customers", icon: Users },
-      ],
-    },
-    {
-      title: "INSIGHTS",
-      items: [
-        { label: "Activity", href: "/app/activity", icon: Activity },
-        { label: "Reports", href: "/app/reports", icon: BarChart3 },
-      ],
-    },
-  ],
-  designer: [
-    { title: "OVERVIEW", items: [overviewItem] },
-    {
-      title: "BUILD & MANAGE",
-      items: [
-        { label: "Voice agents", href: "/app/designer/voice-agents", icon: Headphones },
-        { label: "Workflows", href: "/app/designer/workflows", icon: Workflow },
-        { label: "Campaigns", href: "/app/designer/campaigns", icon: Megaphone },
-      ],
-    },
-    {
-      title: "INSIGHTS",
-      items: [
-        { label: "Activity", href: "/app/activity", icon: Activity },
-        { label: "Customers", href: "/app/customers", icon: Users },
-      ],
-    },
-  ],
-  developer: [
-    { title: "OVERVIEW", items: [overviewItem] },
-    {
-      title: "PLATFORM",
-      items: [
-        { label: "API keys", href: "/app/developer/api-keys", icon: KeyRound },
-        { label: "Webhooks", href: "/app/developer/webhooks", icon: Webhook },
-      ],
-    },
-    {
-      title: "INSIGHTS",
-      items: [
-        { label: "Activity", href: "/app/activity", icon: Activity },
-        { label: "Reports", href: "/app/reports", icon: BarChart3 },
-      ],
-    },
-  ],
-  admin: [
-    { title: "OVERVIEW", items: [overviewItem] },
-    {
-      title: "SETTINGS",
-      items: SETTINGS_PAGES.map(({ label, href, icon }) => ({ label, href, icon })),
-    },
-    {
-      title: "INSIGHTS",
-      items: [
-        { label: "Activity", href: "/app/activity", icon: Activity },
-        { label: "Reports", href: "/app/reports", icon: BarChart3 },
-      ],
-    },
-  ],
-  finance: [
-    {
-      title: "SETTINGS",
-      items: [{ label: "Billing", href: "/app/settings/billing", icon: CreditCard }],
-    },
-  ],
+  designer: [home, build, { title: "Insights", items: [conversations, customers] }],
+  developer: [home, { title: "Insights", items: [conversations, reports] }],
+  admin: [home, { title: "Insights", items: [conversations, reports] }],
+  finance: [{ title: "Billing", items: [{ label: "Billing", href: "/app/settings/billing", icon: CreditCard }] }],
+  unrecognised: [],
+};
+
+/** Single sidebar entries pinned above the user menu (IA-22): Settings opens the hub. */
+export const navFooterByPersona: Record<Persona, NavItem[]> = {
+  owner: [settingsEntry, developerEntry],
+  admin: [settingsEntry],
+  developer: [developerEntry],
+  supervisor: [],
+  agent: [],
+  designer: [],
+  finance: [],
+  unrecognised: [],
 };
 
 interface AccessRule {
@@ -233,6 +159,7 @@ const accessRules: AccessRule[] = [
   { prefix: "/app/developer", allowed: ["developer"] },
   { prefix: "/app/settings", allowed: ["admin"] },
   { prefix: "/app/profile", allowed: shared },
+  { prefix: "/app/notifications", allowed: [...shared, "finance"] },
   { prefix: "/app/customers", allowed: shared },
   { prefix: "/app/interactions", allowed: shared },
   { prefix: "/app/activity", allowed: shared },
@@ -241,6 +168,7 @@ const accessRules: AccessRule[] = [
 
 export function personaAllows(persona: Persona, pathname: string): boolean {
   if (persona === "owner") return true;
+  if (persona === "unrecognised") return pathname === "/app/profile";
   if (pathname === "/app") return persona !== "finance";
   const rule = [...accessRules]
     .sort((a, b) => b.prefix.length - a.prefix.length)
@@ -262,7 +190,7 @@ const segmentLabels: Record<string, string> = {
   omnichannel: "Escalation desk",
   history: "History",
   performance: "Performance",
-  supervisor: "Oversight",
+  supervisor: "Floor",
   queues: "Queues",
   agents: "Agents",
   "qa-studio": "Quality reviews",
@@ -277,6 +205,7 @@ const segmentLabels: Record<string, string> = {
   webhooks: "Webhooks",
   settings: "Settings",
   profile: "My profile",
+  notifications: "Notifications",
   organisation: "Organisation",
   team: "Team",
   security: "Security",
@@ -285,26 +214,12 @@ const segmentLabels: Record<string, string> = {
   billing: "Billing",
   compliance: "Compliance",
   customers: "Customers",
-  interactions: "Interactions",
+  interactions: "Conversations",
   activity: "Activity",
   reports: "Reports",
-  "financial-actions": "Financial action",
-  "payment-support": "Payment support",
-  "payment-date-support": "Payment date support",
-  "payment-follow-up": "Payment follow-up",
-  "mia-chen": "Mia Chen",
-  "jordan-lee": "Jordan Lee",
-  kx2841: "KX-2841",
-  "kx-2841": "KX-2841",
-  a1: "Ibrahim Adeyinka",
-  a2: "Dana Whitfield",
-  a3: "Kofi Mensah",
-  a4: "Amara Osei",
-  a5: "Sara Lindqvist",
-  a6: "Bayo Okoro",
 };
 
-export function breadcrumbSegments(pathname: string): string[] {
+export function breadcrumbSegments(pathname: string, titles: Record<string, string> = {}): string[] {
   const segments = pathname
     .split("/")
     .filter(Boolean)
@@ -312,6 +227,7 @@ export function breadcrumbSegments(pathname: string): string[] {
 
   return segments.map((segment, index) => {
     if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(segment)) {
+      if (titles[segment]) return titles[segment];
       const parent = segments[index - 1];
       if (parent === "voice-agents") return "Voice agent";
       if (parent === "workflows") return "Workflow";

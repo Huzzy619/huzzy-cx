@@ -1,4 +1,4 @@
-import { tenantPage } from "@/lib/api";
+import { tenantPage, tenantPageWithTotal } from "@/lib/api";
 
 export type InteractionRow = {
   id: string;
@@ -26,6 +26,13 @@ export async function loadInteractions(customerId?: string): Promise<Interaction
   const filter = customerId ? `&customer_id=${encodeURIComponent(customerId)}` : "";
   const rows = await tenantPage<InteractionRow>(`/interactions?page_size=100${filter}`);
   return sortNewestFirst(rows);
+}
+
+/** The latest page of interactions (up to 100) and how many exist in total, for partial-data labels. */
+export async function loadInteractionsWithTotal(customerId?: string): Promise<{ rows: InteractionRow[]; total: number }> {
+  const filter = customerId ? `&customer_id=${encodeURIComponent(customerId)}` : "";
+  const { items, total } = await tenantPageWithTotal<InteractionRow>(`/interactions?page_size=100${filter}`);
+  return { rows: sortNewestFirst(items), total };
 }
 
 export function interactionSeconds(row: InteractionRow): number | null {

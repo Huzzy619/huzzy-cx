@@ -102,7 +102,7 @@ export default function ProfilePage() {
           </Button>
         </CardContent>
       </Card>
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-critical">{error}</p> : null}
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
     </main>
   );

@@ -44,7 +44,7 @@ describe("Escalation desk", () => {
         // Zone 1: who is calling, verification state, why a person is needed.
         cy.get('[data-cy="desk-identity"]').should("contain", "E2E Customer");
         cy.get('[data-cy="desk-verification"]').should("exist");
-        cy.get('[data-cy="desk-handoff-reason"]').should("contain", "customer asked for a person");
+        cy.get('[data-cy="desk-handoff-reason"]').invoke("text").should("match", /customer asked for a person/i);
         // Zone 2 + 4: timeline records the accept; tools panel is present (empty is a valid, explained state).
         cy.get('[data-cy="desk-timeline"]').should("contain", "You accepted the offer").and("contain", "Looked up the account");
         cy.get('[data-cy="desk-tools"]').should("contain", "What the AI already did");

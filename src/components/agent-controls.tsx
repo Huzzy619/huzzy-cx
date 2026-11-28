@@ -1,5 +1,7 @@
 "use client";
 
+import { requestOfferNotifications } from "@/lib/offer-alert";
+import { toast } from "sonner";
 import { Check, ChevronDown, Info } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -23,14 +25,19 @@ const options = [
 ] as const;
 
 const dots: Record<string, string> = {
-  available: "bg-emerald-500",
+  available: "bg-verified",
   busy: "bg-brand",
-  away: "bg-amber-500",
-  after_call_work: "bg-violet-500",
+  away: "bg-degraded",
+  after_call_work: "bg-ai",
   offline: "bg-slate-300",
 };
 
-export function AgentControls() {
+/**
+ * The one presence control (INT-50). `placement="header"` is the compact form in the console header for
+ * desk personas; `placement="page"` (desk page, for personas without a desk profile) shows the explanation.
+ */
+export function AgentControls({ placement = "page" }: { placement?: "header" | "page" }) {
+  const inHeader = placement === "header";
   const [status, setStatus] = useState("offline");
   const [error, setError] = useState("");
   // Owners/admins have no desk profile; once the API says so, stop pinging it.
@@ -55,6 +62,7 @@ export function AgentControls() {
 
   async function choose(next: string) {
     setError("");
+    if (next === "available") requestOfferNotifications();
     const previous = status;
     setStatus(next);
     try {
@@ -68,18 +76,31 @@ export function AgentControls() {
         setNoProfile(true);
         return;
       }
-      setError(
+      const message =
         caught instanceof ApiError
           ? caught.message
-          : "Could not update your status. Check your connection and try again.",
-      );
+          : "Could not update your status. Check your connection and try again.";
+      if (inHeader) toast.error(message);
+      else setError(message);
     }
   }
 
   const current = options.find((option) => option.value === status) ?? options[4];
 
+  if (inHeader && noProfile) {
+    return (
+      <Link
+        href="/app/settings/team"
+        title="Your account has no desk profile, so you can’t take escalations."
+        className="text-muted-foreground hover:text-foreground hidden text-xs font-medium lg:inline"
+      >
+        Not on the desk
+      </Link>
+    );
+  }
+
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className={cn("flex flex-col items-end gap-1", inHeader && "flex-row items-center")}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button data-cy="presence-select" variant="outline" size="sm" aria-label={`Your status: ${options.find((o) => o.value === status)?.label ?? "Offline"}`}>
@@ -98,14 +119,14 @@ export function AgentControls() {
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      {error ? <p role="alert" className="max-w-xs text-right text-xs text-red-600">{error}</p> : null}
-      {noProfile ? (
+      {error ? <p role="alert" className="max-w-xs text-right text-xs text-critical">{error}</p> : null}
+      {noProfile && !inHeader ? (
         <div role="note" className="bg-muted/60 text-muted-foreground flex max-w-sm gap-2 rounded-lg border px-3 py-2 text-xs">
           <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
           <p>
             Your account isn’t set up to take escalated calls yet. Desk access needs an agent profile, which team members with the
             Agent role get automatically.{" "}
-            <Link href="/app/settings/team" className="text-brand font-medium hover:underline">
+            <Link href="/app/settings/team" className="text-brand-text font-medium hover:underline">
               Invite an agent
             </Link>
           </p>

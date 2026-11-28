@@ -21,7 +21,7 @@ export function Timeline({
   }));
   const items = [...aiSteps, ...events];
   return (
-    <section data-cy="desk-timeline" aria-label="Conversation timeline" className="bg-card flex min-h-80 flex-col rounded-2xl border">
+    <section data-cy="desk-timeline" aria-label="Conversation timeline" className="bg-card flex min-h-80 flex-col rounded-xl border">
       <header className="border-b px-4 py-3">
         <h2 className="text-sm font-semibold">Timeline</h2>
       </header>

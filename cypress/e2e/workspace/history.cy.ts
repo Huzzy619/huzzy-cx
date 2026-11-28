@@ -6,7 +6,7 @@ describe("Workspace history", () => {
       const customerName = `History ${Date.now()}`;
       cy.seedCustomerInteraction(session, { customerName }).then((seed) => {
         cy.visitApp("/app/workspace/history");
-        cy.get("h1").should("contain", "History");
+        cy.get("h1").should("contain", "Conversations");
         cy.contains("tr", customerName, { timeout: 20000 }).find('a[href^="/app/interactions/"]').first().click();
         cy.location("pathname", { timeout: 20000 }).should("eq", `/app/interactions/${seed.interaction_id}`);
       });
