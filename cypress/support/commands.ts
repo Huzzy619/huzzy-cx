@@ -466,7 +466,7 @@ Cypress.Commands.add("totpCode", (secret: string) => {
 
 Cypress.Commands.add(
   "seedDeskOffer",
-  (session: AuthSession, options: { interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean } = {}) => {
+  (session: AuthSession, options: { interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean; channel?: string; windowExpired?: boolean } = {}) => {
     return cy.task<SeedOffer>("db:seedDeskOffer", {
       organisationId: session.organisationId,
       agentEmail: session.email,

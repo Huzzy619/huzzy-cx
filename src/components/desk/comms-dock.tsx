@@ -13,6 +13,7 @@ import { ArrowRightLeft, Mic, MicOff, PhoneOff, TriangleAlert } from "lucide-rea
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { isDegraded, qualityLabel, useCallQuality, useLiveKitCallStats } from "@/lib/call-quality";
 import { formatClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +50,10 @@ function DockControls({
   const state = useConnectionState();
   const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
   const { quality } = useConnectionQualityIndicator({ participant: localParticipant });
+  useLiveKitCallStats();
+  const stats = useCallQuality();
+  const degraded = isDegraded(stats);
+  const wasDegraded = useRef(false);
   const last = useRef<string>("");
   const [micProblem, setMicProblem] = useState("");
 
@@ -79,13 +84,27 @@ function DockControls({
     if (label) onEvent(state === ConnectionState.Connected ? "Connected to the call" : state === ConnectionState.Reconnecting ? "Connection dropped, reconnecting…" : `Call ${label.toLowerCase()}`);
   }, [state, onEvent]);
 
-  const unstable = state === ConnectionState.Reconnecting || state === ConnectionState.SignalReconnecting || quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost;
+  // Each degrade episode is logged once, and so is the recovery (INT-54, PRIN-20).
+  useEffect(() => {
+    if (degraded === wasDegraded.current) return;
+    wasDegraded.current = degraded;
+    if (degraded) onEvent(`Audio degraded: ${qualityLabel(stats).replace(/^Poor audio · /, "")}`);
+    else onEvent("Audio recovered");
+  }, [degraded, stats, onEvent]);
+
+  const reconnecting = state === ConnectionState.Reconnecting || state === ConnectionState.SignalReconnecting || quality === ConnectionQuality.Lost;
+  const unstable = reconnecting || degraded;
 
   return (
     <>
       {unstable ? (
-        <div role="status" className="absolute inset-x-0 bottom-full flex items-center gap-2 border-t border-degraded/40 bg-degraded-bg px-4 py-1.5 text-xs text-degraded">
-          <TriangleAlert size={13} /> Audio is unstable. Stay on the line; the call reconnects automatically. Check your network if it keeps happening.
+        <div data-cy="degrade-strip" role="status" className="absolute inset-x-0 bottom-full flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-degraded/40 bg-degraded-bg px-4 py-1.5 text-xs text-degraded">
+          <TriangleAlert size={13} aria-hidden />
+          <b>{reconnecting ? "Reconnecting audio" : qualityLabel(stats)}.</b>
+          <span>
+            Stay on the line and tell the customer you may break up. If it doesn’t improve, ask for a number to call them back on and end
+            the call; it clears when audio recovers.
+          </span>
         </div>
       ) : null}
       <div className="min-w-0 flex-1">
@@ -103,7 +122,7 @@ function DockControls({
         </span>
       ) : null}
       <span data-cy="dock-quality" className={cn("hidden rounded-full border px-2.5 py-1 text-xs sm:inline", unstable && "border-degraded/50 text-degraded")}>
-        {QUALITY_LABEL[quality] ?? "Measuring audio…"}
+        {stats.loss !== null || stats.rttMs !== null ? qualityLabel(stats) : (QUALITY_LABEL[quality] ?? "Measuring audio…")}
       </span>
       <DockShortcuts
         onMute={() => void setMic(!isMicrophoneEnabled)}

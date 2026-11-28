@@ -6,6 +6,7 @@ import { Toast } from "@/components/action-dialog";
 import { PageHeader } from "@/components/page-header";
 import { PasswordField } from "@/components/password-field";
 import { Button } from "@/components/ui/button";
+import { useDeskPrefs, type Density } from "@/stores/desk-prefs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -102,8 +103,56 @@ export default function ProfilePage() {
           </Button>
         </CardContent>
       </Card>
+      <DensityCard onSaved={setToast} onError={setError} />
       {error ? <p className="text-sm text-critical">{error}</p> : null}
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
     </main>
+  );
+}
+
+/** Desk density (S21 · TOK-40). Zones never move between modes; only spacing and text size change. */
+function DensityCard({ onSaved, onError }: { onSaved: (message: string) => void; onError: (message: string) => void }) {
+  const { density, loaded, error, load, save } = useDeskPrefs();
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const options: { value: Density | null; label: string; hint: string }[] = [
+    { value: null, label: "Channel default", hint: "Compact for WhatsApp, Comfortable for calls." },
+    { value: "comfortable", label: "Comfortable", hint: "14px text and roomier spacing." },
+    { value: "compact", label: "Compact", hint: "13px text and tighter spacing. Buttons stay full size." },
+  ];
+  async function choose(value: Density | null) {
+    try {
+      await save(value);
+      onSaved("Display density saved.");
+    } catch (caught) {
+      onError(caught instanceof ApiError ? caught.message : "Could not save the display density.");
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Desk density</CardTitle>
+        <CardDescription>How much fits on the escalation desk.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2" role="radiogroup" aria-label="Desk density">
+        {error ? <p className="text-degraded text-sm">{error}</p> : null}
+        {options.map((option) => (
+          <button
+            key={option.label}
+            type="button"
+            role="radio"
+            aria-checked={loaded && density === option.value}
+            data-cy={`density-${option.value ?? "default"}`}
+            disabled={!loaded}
+            onClick={() => void choose(option.value)}
+            className="hover:bg-muted aria-checked:border-foreground flex min-h-10 w-full flex-col items-start rounded-lg border px-3 py-2 text-left"
+          >
+            <span className="text-sm font-medium">{option.label}</span>
+            <span className="text-muted-foreground text-xs">{option.hint}</span>
+          </button>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

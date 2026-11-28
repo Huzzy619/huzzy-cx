@@ -78,7 +78,7 @@ declare global {
       pickSelectOption(comboboxIndex?: number): Chainable<void>;
       enrollTotp(email: string): Chainable<{ secret: string }>;
       totpCode(secret: string): Chainable<string>;
-      seedDeskOffer(session: AuthSession, options?: { interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean }): Chainable<SeedOffer>;
+      seedDeskOffer(session: AuthSession, options?: { interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean; channel?: string; windowExpired?: boolean }): Chainable<SeedOffer>;
       seedApproval(session: AuthSession): Chainable<SeedApproval>;
       seedCustomerInteraction(
         session: AuthSession,

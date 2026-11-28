@@ -120,3 +120,22 @@ export function handoffReason(trace: Record<string, unknown>[]): string {
   }
   return "The AI agent handed this conversation to a person.";
 }
+
+/** A messaging conversation as the desk shows it (S21 · SPACE-17). */
+export type ThreadMessage = { id: string; direction: "inbound" | "outbound"; body: string; status: string; created_at: string | null };
+export type DeskConversation = {
+  interaction_id: string;
+  channel: string;
+  messaging: boolean;
+  messages: ThreadMessage[];
+  templates: { id: string; name: string; locale: string }[];
+  window_applies: boolean;
+  window_open: boolean;
+  window_expires_at: string | null;
+};
+
+export const loadConversation = (interactionId: string) =>
+  tenantApi<DeskConversation>(`/interactions/${interactionId}/conversation`);
+
+/** Channels whose desk is a thread with a composer instead of a call. */
+export const MESSAGING_CHANNELS = new Set(["whatsapp", "webchat", "instagram"]);

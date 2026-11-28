@@ -191,6 +191,7 @@ const segmentLabels: Record<string, string> = {
   history: "History",
   performance: "Performance",
   supervisor: "Floor",
+  intervene: "Intervention",
   queues: "Queues",
   agents: "Agents",
   "qa-studio": "Quality reviews",

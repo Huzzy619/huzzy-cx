@@ -340,3 +340,22 @@
     background-position: -100% 0;
   }
 }
+
+/* Desk density (S21 · TOK-40/41). Compact tightens text and padding only: zones keep their
+   positions, and call controls and primary actions keep a 40px minimum target. */
+.desk-compact {
+  font-size: 0.8125rem;
+}
+.desk-compact .text-sm {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+.desk-compact .p-4 {
+  padding: 0.75rem;
+}
+.desk-compact .space-y-3 > :not(:last-child) {
+  margin-bottom: 0.5rem;
+}
+.desk-compact button {
+  min-height: 2.5rem;
+}

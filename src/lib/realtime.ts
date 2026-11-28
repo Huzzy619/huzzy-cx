@@ -16,7 +16,10 @@ export type FrameType =
   | "offer.expired"
   | "summary.ready"
   | "notification.toast"
-  | "interaction.updated";
+  | "interaction.updated"
+  | "intervention.started"
+  | "intervention.changed"
+  | "intervention.ended";
 
 export type Frame = { type: FrameType | string; payload: Record<string, unknown> };
 export type ConnectionState = "idle" | "connecting" | "live" | "reconnecting" | "failed";
@@ -137,5 +140,7 @@ if (typeof window !== "undefined") {
   (window as unknown as { __koraRealtime?: unknown }).__koraRealtime = {
     close: () => socket?.close(4000, "test"),
     state: () => useRealtimeState.getState().state,
+    // Delivers a frame to subscribers exactly as the socket would (S26 agent-view spec).
+    emit: (frame: Frame) => handlers.get(frame.type)?.forEach((handler) => handler(frame.payload ?? {})),
   };
 }
