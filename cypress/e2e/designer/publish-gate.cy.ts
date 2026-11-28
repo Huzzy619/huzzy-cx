@@ -8,6 +8,7 @@ const runSuite = (expected: string) => {
 
 describe("Publish gate (STUDIO-33/43)", () => {
   it("blocks on a failing critical scenario, passes after a fix, then needs typed acknowledgement", () => {
+    cy.viewport(1440, 900);
     cy.loginSession("owner").then((session) => {
       createStudioAgent(session, SCRIPTED_CONFIG, false).then((agent) => {
         studioApi(session, "POST", `/voice-agents/${agent.id}/suite/scenarios`, {

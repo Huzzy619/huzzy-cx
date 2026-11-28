@@ -9,6 +9,11 @@ export const STUDIO_CONFIG = {
   system_prompt: "You are a helpful assistant.\n\n# Goal\n\nHelp callers. Escalate to a human when asked.",
   tools: ["request_human_handoff"],
   max_call_seconds: 600,
+  // What the editor's form writes by default, so a single edit is a single change.
+  escalation_config: {
+    enable_escalation: false,
+    trigger_conditions: { customer_asks_for_human: true, query_is_beyond_agent_scope: true },
+  },
 };
 
 /** Deterministic agent for suite runs: the API's "scripted" model (dev/e2e only). */

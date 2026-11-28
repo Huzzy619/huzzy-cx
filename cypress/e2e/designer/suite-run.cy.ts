@@ -2,6 +2,7 @@ import { createStudioAgent, SCRIPTED_CONFIG, studioApi } from "../../support/stu
 
 describe("Test suite run (STUDIO-30–32)", () => {
   it("runs two scenarios with progress, 1/2 passing, and names the failing assertion", () => {
+    cy.viewport(1440, 900);
     cy.loginSession("owner").then((session) => {
       createStudioAgent(session, SCRIPTED_CONFIG, false).then((agent) => {
         studioApi(session, "POST", `/voice-agents/${agent.id}/suite/scenarios`, {

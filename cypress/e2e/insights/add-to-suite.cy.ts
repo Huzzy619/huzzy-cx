@@ -11,10 +11,12 @@ describe("Add to test suite from a conversation (INS-34, STUDIO-30)", () => {
           transcript: "My account 0123456789 is blocked, email me at ada@example.com",
         }).then((ids) => {
           const interactionId = (ids as string[])[0];
+          cy.intercept("POST", "**/suite/scenarios/derive").as("derive");
           cy.visitApp(`/app/interactions/${interactionId}`);
           cy.contains("section", "Turn this into a test").find("select").select(agent.name);
           cy.get('[data-cy="add-to-suite"]').click();
-          cy.contains(`test suite`).should("be.visible");
+          cy.wait("@derive").its("response.statusCode").should("eq", 201);
+          cy.contains(`’s test suite`).should("be.visible");
           studioApi(session, "GET", `/voice-agents/${agent.id}/suite/scenarios`).then((res) => {
             expect(res.body).to.have.length(1);
             const text = `${res.body[0].opening} ${res.body[0].persona}`;

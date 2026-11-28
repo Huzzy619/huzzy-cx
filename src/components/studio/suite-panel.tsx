@@ -52,11 +52,13 @@ function usageLine(usage: SuiteUsage | null) {
  */
 export function SuitePanel({
   agentId,
+  loaded,
   studio,
   ensureDraft,
   refreshKey,
 }: {
   agentId: string;
+  loaded: boolean;
   studio: StudioState | null;
   ensureDraft: () => Promise<string | null>;
   refreshKey: number;
@@ -274,7 +276,7 @@ export function SuitePanel({
             <option value="text">Text</option>
             <option value="audio">Audio (optional)</option>
           </select>
-          <Button data-cy="suite-run" size="sm" disabled={busy || Boolean(running) || !scenarios?.length} onClick={() => void startRun()}>
+          <Button data-cy="suite-run" size="sm" disabled={!loaded || busy || Boolean(running) || !scenarios?.length} onClick={() => void startRun()}>
             {running ? "Running…" : "Run suite"}
           </Button>
         </div>

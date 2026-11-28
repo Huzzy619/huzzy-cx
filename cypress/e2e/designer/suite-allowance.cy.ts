@@ -2,6 +2,7 @@ import { createStudioAgent, SCRIPTED_CONFIG, studioApi } from "../../support/stu
 
 describe("Suite allowance (STUDIO-33a)", () => {
   it("shows the cost and top-up when out of runs and credits; accepts the last passing run on the same draft", () => {
+    cy.viewport(1440, 900);
     cy.loginSession("owner").then((session) => {
       createStudioAgent(session, SCRIPTED_CONFIG, false).then((agent) => {
         studioApi(session, "POST", `/voice-agents/${agent.id}/suite/scenarios`, {

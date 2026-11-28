@@ -38,6 +38,9 @@ export function useAutosave({
   const inFlight = useRef<Promise<void> | null>(null);
   const latest = useRef(serialized);
   latest.current = serialized;
+  // Never save before the agent has loaded: that would write the empty form over the real draft.
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   useEffect(() => {
     lastSaved.current = initial.serialized;
@@ -46,6 +49,7 @@ export function useAutosave({
   }, [initial, setState]);
 
   const save = useCallback(async () => {
+    if (!enabledRef.current) return;
     if (inFlight.current) await inFlight.current;
     const body = latest.current;
     if (body === lastSaved.current) {
@@ -87,6 +91,7 @@ export function useAutosave({
 
   /** Save now (before publish or a test run). Returns the studio state, or null when saving failed. */
   const flush = useCallback(async (): Promise<StudioState | null> => {
+    if (!enabledRef.current) return null;
     if (latest.current !== lastSaved.current) await save();
     return latest.current === lastSaved.current ? stateRef.current : null;
   }, [save]);

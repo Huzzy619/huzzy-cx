@@ -26,6 +26,8 @@ export type PipelineLayerForm = {
 
 export type VoiceAgentConfigFormState = {
   greeting: string;
+  /** Legacy model id, passed through untouched (the pipeline pickers own model choice). */
+  model?: string;
   language: string;
   temperature: number;
   mode: "voice" | "text" | "both";
@@ -234,6 +236,8 @@ export function configFromApi(raw: Record<string, unknown> | null | undefined): 
   return {
     ...base,
     greeting: String(raw.greeting ?? base.greeting),
+    // Kept as-is so a legacy model id the pipeline pickers can't show is not wiped on save.
+    model: String(raw.model ?? ""),
     language: String(raw.language ?? base.language),
     temperature: Number(raw.temperature ?? base.temperature),
     mode: mode === "voice" || mode === "text" || mode === "both" ? mode : "both",
@@ -323,7 +327,7 @@ export function configToApi(form: VoiceAgentConfigFormState): Record<string, unk
   return {
     greeting: form.greeting,
     language: form.language,
-    model: "",
+    model: form.model ?? "",
     temperature: form.temperature,
     voice: form.pipeline.tts.voice?.trim() || null,
     mode: form.mode,

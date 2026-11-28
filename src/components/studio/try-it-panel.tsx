@@ -273,7 +273,7 @@ export function TryItPanel({
           </div>
         ) : null}
         <div className={cn(tab === "suite" ? "block" : "hidden")}>
-          <SuitePanel agentId={agentId} studio={studio} ensureDraft={ensureDraft} refreshKey={suiteVersion} />
+          <SuitePanel agentId={agentId} loaded={loaded} studio={studio} ensureDraft={ensureDraft} refreshKey={suiteVersion} />
         </div>
       </div>
     </aside>
