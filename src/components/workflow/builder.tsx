@@ -467,9 +467,20 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
     refit();
   }
 
-  function applyTemplate(key: TemplateKey) {
+  async function applyTemplate(key: TemplateKey) {
+    // The agent list may still be loading; fetch it now rather than leave the agent step empty.
+    let options = agentOptions;
+    if (!options.length) {
+      try {
+        const agents = await tenantPage<{ id: string; name: string; active_version_id?: string | null }>("/voice-agents");
+        options = agents.filter((agent) => agent.active_version_id).map((agent) => ({ value: String(agent.active_version_id), label: agent.name }));
+        setAgentOptions(options);
+      } catch {
+        options = [];
+      }
+    }
     pushHistory();
-    const agentVersion = agentOptions[0]?.value ?? "";
+    const agentVersion = options[0]?.value ?? "";
     const template = buildTemplate(key, agentVersion);
     setNodes(template.nodes.map((node) => ({ ...node, selected: node.data.kind === "agent" && node.id === "t-agent" })));
     setEdges(template.edges);
@@ -895,7 +906,7 @@ function BuilderCanvas({ definitionId, runId }: { definitionId: string; runId?: 
                     </p>
                     <div className="grid gap-2 text-left">
                       {WORKFLOW_TEMPLATES.filter((template) => template.key !== "blank").map((template) => (
-                        <button key={template.key} type="button" onClick={() => applyTemplate(template.key)} className="hover:bg-muted/60 rounded-xl border p-3 transition-colors">
+                        <button key={template.key} type="button" onClick={() => void applyTemplate(template.key)} className="hover:bg-muted/60 rounded-xl border p-3 transition-colors">
                           <span className="block text-sm font-semibold">{template.name}</span>
                           <span className="text-muted-foreground block text-xs">{template.description}</span>
                         </button>
