@@ -11,10 +11,10 @@ import { PageHeader } from "@/components/page-header";
 import { ToolCard, type ToolCardItem } from "@/components/tool-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { InterventionStart } from "@/components/intervention-start";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
 import { formatDateTime, formatDuration, humanize } from "@/lib/format";
 import { CHANNEL_LABEL } from "@/lib/interactions";
-import { useInterventionStore } from "@/stores/intervention";
 import { useSessionStore } from "@/stores/session";
 
 type Interaction = {
@@ -64,7 +64,6 @@ export default function InteractionPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const role = useSessionStore((state) => state.principal?.role);
-  const startMonitor = useInterventionStore((state) => state.start);
   const [interaction, setInteraction] = useState<Interaction | null>(null);
   const [tools, setTools] = useState<ToolCardItem[]>([]);
   const [recordings, setRecordings] = useState<Recording[]>([]);
@@ -138,23 +137,6 @@ export default function InteractionPage() {
     }
   }
 
-  async function listenLive() {
-    setBusy(true);
-    setError("");
-    try {
-      const joined = await tenantApi<{ token: string; livekit_url: string }>(`/workspace/interactions/${params.id}/listen`, { method: "POST" });
-      if (!joined.token) {
-        setError("This conversation has no live audio to join.");
-        return;
-      }
-      startMonitor({ interactionId: params.id, customerName: interaction?.customer?.display_name ?? "this caller", url: joined.livekit_url, token: joined.token });
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not start listening.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function saveAsScenario() {
     if (!agentId) {
       setError("Pick a voice agent to save the scenario under.");
@@ -207,10 +189,8 @@ export default function InteractionPage() {
           <StatusBadge status={interaction.status} />
           {interaction.disposition_code ? <Badge variant="outline">Outcome: {humanize(interaction.disposition_code)}</Badge> : null}
           {interaction.is_simulation ? <Badge variant="secondary">Simulation</Badge> : null}
-          {role === "supervisor" && ["in_progress", "active"].includes(interaction.status) ? (
-            <Button data-cy="listen-live" size="sm" variant="outline" disabled={busy} onClick={() => void listenLive()}>
-              Listen live
-            </Button>
+          {(role === "supervisor" || role === "qa") && ["in_progress", "active"].includes(interaction.status) ? (
+            <InterventionStart interactionId={params.id} customerName={interaction.customer?.display_name ?? "this caller"} onError={setError} />
           ) : null}
           {interaction.customer ? (
             <Link href={`/app/customers/${interaction.customer.id}`} className="text-brand-text text-sm hover:underline">

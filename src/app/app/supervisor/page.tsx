@@ -4,6 +4,7 @@ import { Bot, Headphones, Radio } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { InterventionStart } from "@/components/intervention-start";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,6 +67,7 @@ const PRESENCE_TONE: Record<string, string> = {
 export default function FloorPage() {
   const [floor, setFloor] = useState<Floor | null>(null);
   const [error, setError] = useState("");
+  const [joinError, setJoinError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const realtime = useRealtimeState((s) => s.state);
 
@@ -202,6 +204,11 @@ export default function FloorPage() {
 
           <section data-cy="floor-live" aria-label="Live conversations" className="bg-card rounded-xl border">
             <h2 className="border-b px-4 py-3 text-sm font-semibold">Live conversations</h2>
+            {joinError ? (
+              <p data-cy="floor-join-error" role="alert" className="text-critical border-b px-4 py-2 text-sm">
+                {joinError}
+              </p>
+            ) : null}
             <Table>
               <TableHeader>
                 <TableRow>
@@ -242,7 +249,12 @@ export default function FloorPage() {
                           {row.is_simulation ? <Badge variant="secondary" className="ml-2">Simulation</Badge> : null}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{seconds === null ? "—" : formatClock(seconds)}</TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="space-x-1 text-right whitespace-nowrap">
+                          {row.handled_by !== "waiting" ? (
+                            <span data-cy="floor-intervene">
+                              <InterventionStart interactionId={row.interaction_id} customerName={row.customer || "Unknown caller"} onError={setJoinError} />
+                            </span>
+                          ) : null}
                           <Button asChild variant="ghost" size="sm">
                             <Link href={`/app/interactions/${row.interaction_id}`}>
                               <Radio size={14} /> Open

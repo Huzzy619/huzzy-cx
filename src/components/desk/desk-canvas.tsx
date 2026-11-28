@@ -12,6 +12,8 @@ import { TransferDialog } from "@/components/desk/transfer-dialog";
 import { ApiError, tenantApi } from "@/lib/api";
 import { onReconnect, subscribe, useRealtimeState } from "@/lib/realtime";
 import { ringForOffer } from "@/lib/offer-alert";
+import { agentAudienceCopy, MODE_TONE, type InterventionMode } from "@/lib/intervention";
+import { cn } from "@/lib/utils";
 import {
   loadInteractionContext,
   loadOffers,
@@ -72,6 +74,9 @@ export function DeskCanvas() {
   }, [expiredNotice]);
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
+  // A supervisor intervening on this call (S26 · INT-81). Set only from server frames.
+  const [supervisorMode, setSupervisorMode] = useState<InterventionMode | null>(null);
+  const activeInteractionRef = useRef<string | undefined>(undefined);
 
   const addEvent = useCallback((text: string, kind: TimelineEvent["kind"] = "system") => {
     setEvents((current) => (current[current.length - 1]?.text === text ? current : [...current, { id: `${Date.now()}-${current.length}`, at: Date.now(), kind, text }]));
@@ -152,6 +157,30 @@ export function DeskCanvas() {
       reconnected();
     };
   }, [refreshOffers]);
+
+  activeInteractionRef.current = active?.interactionId;
+  useEffect(() => {
+    const onFrame = (ended: boolean) => (payload: Record<string, unknown>) => {
+      if (!payload.interaction_id || payload.interaction_id !== activeInteractionRef.current) return;
+      if (ended) {
+        setSupervisorMode(null);
+        addEvent(payload.ended_reason === "orphaned" ? "The supervisor’s session was closed automatically" : "Your supervisor left the call");
+        return;
+      }
+      const mode = payload.mode as InterventionMode;
+      setSupervisorMode(mode);
+      addEvent(agentAudienceCopy(mode));
+    };
+    const offs = [
+      subscribe("intervention.started", onFrame(false)),
+      subscribe("intervention.changed", onFrame(false)),
+      subscribe("intervention.ended", onFrame(true)),
+    ];
+    return () => offs.forEach((off) => off());
+  }, [addEvent]);
+  useEffect(() => {
+    if (!active) setSupervisorMode(null);
+  }, [active]);
 
   // Tab title shows waiting offers so an agent on another tab notices (IA-71).
   useEffect(() => {
@@ -280,6 +309,11 @@ export function DeskCanvas() {
       {expiredNotice ? (
         <p data-cy="offer-expired-notice" role="status" className="border-degraded/40 bg-degraded-bg text-degraded rounded-lg border px-3 py-2 text-sm">
           {expiredNotice}
+        </p>
+      ) : null}
+      {supervisorMode && active ? (
+        <p data-cy="agent-intervention-strip" data-mode={supervisorMode} role="status" className={cn("rounded-lg border px-3 py-2 text-sm font-medium", MODE_TONE[supervisorMode])}>
+          {agentAudienceCopy(supervisorMode)}
         </p>
       ) : null}
       {phase === "idle" ? (
