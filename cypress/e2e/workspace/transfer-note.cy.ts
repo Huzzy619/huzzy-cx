@@ -1,6 +1,9 @@
 // S17 · INT-21 / INT-71: warm transfer needs a note; the note and mode reach the API; outcomes come from the catalogue.
 
 describe("Desk · transfer and wrap-up catalogue", () => {
+  // The full four-zone desk needs ≥ 1280px (S21 · SPACE-36); narrower widths have their own spec.
+  beforeEach(() => cy.viewport(1400, 900));
+
   it("warm transfer is disabled until there is a note, and sends mode + note; cold explains no briefing", () => {
     cy.loginSession("agent").then((agent) => {
       cy.visitApp("/app/workspace/omnichannel");

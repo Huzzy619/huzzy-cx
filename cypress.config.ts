@@ -187,7 +187,13 @@ function seedDeskOffer({
   assignmentStatus = "offered",
   ageSeconds = 0,
   simulation = true,
+  channel = "voice",
+  windowExpired = false,
 }: {
+  /** voice (default) or whatsapp: a WhatsApp thread with a 24h window and one approved template (S21). */
+  channel?: string;
+  /** WhatsApp only: the customer-service window has already closed. */
+  windowExpired?: boolean;
   organisationId: string;
   agentEmail: string;
   /** offered (default) | accepted | ended — ended/accepted count as "handled by this agent". */
@@ -238,17 +244,45 @@ interaction = Interaction.objects.create(
     contact_centre=centre,
     queue=queue,
     customer=customer,
-    channel=Interaction.Channel.VOICE,
+    channel=${JSON.stringify(channel)},
     direction=Interaction.Direction.INBOUND,
     status=${JSON.stringify(interactionStatus)},
     from_number="+2348099990000",
     customer_ref="E2E Customer",
     is_simulation=${simulation ? "True" : "False"},
 )
-# A voice session gives the offer a real LiveKit room and an AI decision trace for the desk to show.
 from django.utils import timezone
+if ${JSON.stringify(channel)} == "whatsapp":
+    from datetime import timedelta as _wtd
+    from apps.messaging.models import ConversationSession, Message, MessageTemplate, MessagingChannel
+    wa, _ = MessagingChannel.objects.get_or_create(
+        organisation=org,
+        contact_centre=centre,
+        name="E2E WhatsApp",
+        defaults={
+            "channel_type": MessagingChannel.ChannelType.WHATSAPP,
+            "provider_type": MessagingChannel.ProviderType.META_CLOUD,
+            "status": MessagingChannel.Status.ACTIVE,
+        },
+    )
+    MessageTemplate.objects.get_or_create(organisation=org, channel=wa, name="follow_up", defaults={"locale": "en"})
+    interaction.metadata = {**(interaction.metadata or {}), "messaging_channel_id": str(wa.id)}
+    interaction.save(update_fields=["metadata", "updated_at"])
+    now = timezone.now()
+    ConversationSession.objects.filter(channel=wa, customer_key=interaction.customer_ref).delete()
+    ConversationSession.objects.create(
+        organisation=org, channel=wa, interaction=interaction, customer_key=interaction.customer_ref,
+        window_started_at=now - _wtd(hours=1),
+        window_expires_at=now - _wtd(minutes=5) if ${windowExpired ? "True" : "False"} else now + _wtd(hours=3),
+        last_customer_message_at=now - _wtd(hours=1),
+    )
+    Message.objects.create(
+        organisation=org, interaction=interaction, channel=wa, direction=Message.Direction.INBOUND,
+        body="Hi, my card was declined at the till", status=Message.Status.RECEIVED,
+    )
+# A voice session gives the offer a real LiveKit room and an AI decision trace for the desk to show.
 from apps.voice_agents.models import VoiceSession
-VoiceSession.objects.create(
+if ${JSON.stringify(channel)} == "voice": VoiceSession.objects.create(
     organisation=org,
     interaction=interaction,
     room_name=f"cy-room-{interaction.id}",
@@ -580,7 +614,7 @@ export default defineConfig({
         "db:totpCode"(args: { secret: string; stepOffset?: number }) {
           return totpCode(args);
         },
-        "db:seedDeskOffer"(args: { organisationId: string; agentEmail: string; interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean }) {
+        "db:seedDeskOffer"(args: { organisationId: string; agentEmail: string; interactionStatus?: string; assignmentStatus?: string; ageSeconds?: number; simulation?: boolean; channel?: string; windowExpired?: boolean }) {
           return seedDeskOffer(args);
         },
         "db:seedApproval"(args: { organisationId: string; initiatorEmail: string }) {

@@ -1,22 +1,31 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Toast } from "@/components/action-dialog";
 import { CommsDock } from "@/components/desk/comms-dock";
+import { useDeskLayout } from "@/components/desk/desk-layout";
+import { MessageDock } from "@/components/desk/message-dock";
 import { IdentityRail } from "@/components/desk/identity-rail";
 import { OfferList } from "@/components/desk/offer-list";
 import { Timeline } from "@/components/desk/timeline";
 import { ToolsAndWrapUp } from "@/components/desk/tools-wrapup";
 import { TransferDialog } from "@/components/desk/transfer-dialog";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { effectiveDensity, useDeskPrefs } from "@/stores/desk-prefs";
 import { ApiError, tenantApi } from "@/lib/api";
 import { onReconnect, subscribe, useRealtimeState } from "@/lib/realtime";
 import { ringForOffer } from "@/lib/offer-alert";
 import { agentAudienceCopy, MODE_TONE, type InterventionMode } from "@/lib/intervention";
 import { cn } from "@/lib/utils";
 import {
+  loadConversation,
   loadInteractionContext,
   loadOffers,
+  MESSAGING_CHANNELS,
+  type DeskConversation,
   loadQueues,
   loadScreenPop,
   type InteractionContext,
@@ -24,10 +33,11 @@ import {
   type Offer,
   type ScreenPop,
   type TimelineEvent,
+  VERIFICATION_LABEL,
 } from "@/lib/desk";
 
 type Phase = "idle" | "live" | "wrapup";
-type Active = { assignmentId: string; interactionId: string; url: string; token: string; acceptedAt: number; wrapStartedAt?: number };
+type Active = { assignmentId: string; interactionId: string; url: string; token: string; acceptedAt: number; wrapStartedAt?: number; channel?: string };
 
 const STORAGE_KEY = "kora.desk.call";
 const OFFER_POLL_MS = 5000;
@@ -75,6 +85,14 @@ export function DeskCanvas() {
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
   // A supervisor intervening on this call (S26 · INT-81). Set only from server frames.
+  const [conversation, setConversation] = useState<DeskConversation | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const layout = useDeskLayout();
+  const prefs = useDeskPrefs();
+  const loadPrefs = prefs.load;
+  useEffect(() => {
+    void loadPrefs();
+  }, [loadPrefs]);
   const [supervisorMode, setSupervisorMode] = useState<InterventionMode | null>(null);
   const activeInteractionRef = useRef<string | undefined>(undefined);
 
@@ -216,14 +234,18 @@ export function DeskCanvas() {
     setBusy(true);
     try {
       const join = await tenantApi<JoinInfo>(`/workspace/offers/${offer.id}/accept`, { method: "POST" });
+      const channel = contexts.get(offer.interaction_id)?.channel ?? (await loadInteractionContext(offer.interaction_id).catch(() => null))?.channel ?? "voice";
+      const messaging = MESSAGING_CHANNELS.has(channel);
       setEvents([]);
       addEvent("You accepted the offer");
       setCode("");
       setNotes("");
       setWrapError("");
-      setActive({ assignmentId: offer.id, interactionId: offer.interaction_id, url: join.livekit_url, token: join.token, acceptedAt: Date.now() });
-      setPhase(join.token && join.livekit_url ? "live" : "wrapup");
-      if (!join.token) addEvent("No audio room was provided for this offer. You can still wrap up.");
+      setConversation(null);
+      setActive({ assignmentId: offer.id, interactionId: offer.interaction_id, url: join.livekit_url, token: join.token, acceptedAt: Date.now(), channel });
+      // Messaging conversations are live without an audio room (SPACE-17).
+      setPhase(messaging || (join.token && join.livekit_url) ? "live" : "wrapup");
+      if (!messaging && !join.token) addEvent("No audio room was provided for this offer. You can still wrap up.");
       if (join.assistant_removed === false) {
         addEvent("The AI assistant could not be removed and may still be speaking on this call.");
         setToast("The AI assistant is still on this call. Tell your supervisor if it keeps talking.");
@@ -275,6 +297,31 @@ export function DeskCanvas() {
     }
   }
 
+  // Messaging thread: pushed by interaction.updated, polled only while the socket isn't live.
+  const channel = active?.channel ?? context?.channel;
+  const messaging = MESSAGING_CHANNELS.has(channel ?? "");
+  const refreshConversation = useCallback(() => {
+    const id = activeInteractionRef.current;
+    if (!id) return;
+    loadConversation(id)
+      .then(setConversation)
+      .catch(() => addEvent("We couldn’t refresh the conversation. Retrying…"));
+  }, [addEvent]);
+  useEffect(() => {
+    if (!interactionId || !messaging) return;
+    refreshConversation();
+    const off = subscribe("interaction.updated", (payload) => {
+      if (payload.interaction_id === activeInteractionRef.current) refreshConversation();
+    });
+    const reconnected = onReconnect(refreshConversation);
+    const timer = realtime === "live" ? undefined : window.setInterval(refreshConversation, 10000);
+    return () => {
+      off();
+      reconnected();
+      if (timer) window.clearInterval(timer);
+    };
+  }, [interactionId, messaging, realtime, refreshConversation]);
+
   // Shift+A accepts, Shift+D declines the first offer. Escape never declines.
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -303,9 +350,25 @@ export function DeskCanvas() {
     return Math.max(0, Math.floor((now - from) / 1000));
   }, [active, phase, now]);
   const queueName = pop?.queue_id ? queueNames.get(pop.queue_id) : undefined;
+  const density = effectiveDensity(prefs.density, channel, prefs.channelDefaults);
+  const tools = (
+    <ToolsAndWrapUp
+      pop={pop}
+      active={Boolean(active)}
+      ended={phase === "wrapup"}
+      code={code}
+      notes={notes}
+      busy={wrapBusy}
+      error={wrapError}
+      onCode={setCode}
+      onNotes={setNotes}
+      onConfirm={() => void confirmWrapUp()}
+    />
+  );
+  const verification = pop?.verification_state ?? (pop?.customer_verified ? "cleared" : "unknown");
 
   return (
-    <div className="space-y-4">
+    <div data-cy="desk-canvas" data-layout={layout} data-density={density} className={density === "compact" ? "desk-compact space-y-3" : "space-y-4"}>
       {expiredNotice ? (
         <p data-cy="offer-expired-notice" role="status" className="border-degraded/40 bg-degraded-bg text-degraded rounded-lg border px-3 py-2 text-sm">
           {expiredNotice}
@@ -320,24 +383,67 @@ export function DeskCanvas() {
         <OfferList offers={offers} error={offersError} names={queueNames} contexts={contexts} busy={busy} onAccept={(offer) => void accept(offer)} onDecline={(offer) => void decline(offer)} />
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)_320px]">
-        <IdentityRail pop={pop} context={context} queueName={queueName} waitedSeconds={active ? Math.max(0, Math.floor((now - active.acceptedAt) / 1000)) : null} />
-        <Timeline events={events} pop={pop} startedAt={startedAt} />
-        <ToolsAndWrapUp
-          pop={pop}
-          active={Boolean(active)}
-          ended={phase === "wrapup"}
-          code={code}
-          notes={notes}
-          busy={wrapBusy}
-          error={wrapError}
-          onCode={setCode}
-          onNotes={setNotes}
-          onConfirm={() => void confirmWrapUp()}
-        />
-      </div>
+      {layout === "unsupported" ? (
+        <div data-cy="desk-narrow-notice" role="status" className="bg-card rounded-xl border p-6 text-center">
+          <p className="font-semibold">Use a larger screen for the desk</p>
+          <p className="text-muted-foreground mt-1 text-sm">
+            The desk needs at least 768px. {active ? "Your conversation keeps running; the controls stay at the bottom." : ""}
+          </p>
+          <Link href="/app/interactions" className="text-brand-text mt-3 inline-block text-sm underline underline-offset-2">
+            Open Conversations instead
+          </Link>
+        </div>
+      ) : (
+        <>
+          {layout === "narrower" ? (
+            <div data-cy="desk-identity-strip" className="bg-card flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border px-4 py-2 text-sm">
+              <b className="truncate">{who}</b>
+              {pop ? <span className="text-muted-foreground">{pop.from_number}</span> : null}
+              {pop ? <span className={verification === "cleared" ? "text-verified" : verification === "failed" ? "text-critical" : "text-degraded"}>{VERIFICATION_LABEL[verification]}</span> : null}
+              {queueName ?? context?.queue?.name ? <span className="text-muted-foreground">{queueName ?? context?.queue?.name}</span> : null}
+            </div>
+          ) : null}
+          <div
+            className={
+              layout === "full"
+                ? "grid gap-4 grid-cols-[280px_minmax(0,1fr)_320px]"
+                : layout === "narrow"
+                  ? "grid gap-4 grid-cols-[260px_minmax(0,1fr)]"
+                  : "grid gap-4 grid-cols-1"
+            }
+          >
+            {layout === "narrower" ? null : (
+              <IdentityRail pop={pop} context={context} queueName={queueName} waitedSeconds={active ? Math.max(0, Math.floor((now - active.acceptedAt) / 1000)) : null} />
+            )}
+            <div className="min-w-0 space-y-2">
+              {layout !== "full" ? (
+                <div className="flex justify-end">
+                  <Button data-cy="desk-tools-toggle" variant="outline" size="lg" onClick={() => setToolsOpen(true)}>
+                    Tools &amp; wrap-up
+                  </Button>
+                </div>
+              ) : null}
+              <Timeline events={events} pop={pop} startedAt={startedAt} messages={messaging ? (conversation?.messages ?? []) : undefined} />
+            </div>
+            {layout === "full" ? tools : null}
+          </div>
+          {layout !== "full" ? (
+            <Sheet open={toolsOpen} onOpenChange={setToolsOpen}>
+              <SheetContent data-cy="desk-tools-sheet" side="right" className="w-[min(360px,90vw)] overflow-y-auto p-4">
+                <SheetHeader className="p-0">
+                  <SheetTitle>Tools &amp; wrap-up</SheetTitle>
+                </SheetHeader>
+                {tools}
+              </SheetContent>
+            </Sheet>
+          ) : null}
+        </>
+      )}
 
-      {active && phase !== "idle" ? (
+      {active && phase === "live" && messaging ? (
+        <MessageDock interactionId={active.interactionId} conversation={conversation} now={now} who={who} onSent={refreshConversation} onEvent={addEvent} onEnd={callEnded} />
+      ) : null}
+      {active && phase !== "idle" && !(messaging && phase === "live") ? (
         <CommsDock
           phase={phase}
           join={{ url: active.url, token: active.token }}

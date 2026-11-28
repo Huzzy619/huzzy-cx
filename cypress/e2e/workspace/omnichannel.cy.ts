@@ -10,6 +10,9 @@ const setPresence = (label: RegExp) => {
 };
 
 describe("Escalation desk", () => {
+  // The full four-zone desk needs ≥ 1280px (S21 · SPACE-36); narrower widths have their own spec.
+  beforeEach(() => cy.viewport(1400, 900));
+
   it("offers are a non-blocking list → Escape never declines → Decline empties the queue", () => {
     cy.loginSession("agent").then((session) => {
       cy.seedDeskOffer(session).then((offer) => {
