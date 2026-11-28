@@ -61,7 +61,10 @@ describe("Workflow multi-select", () => {
       cy.visitApp(`/app/designer/workflows/${workflow.id}`);
       cy.get('[data-cy="save-state"]').should("contain", "All changes saved");
       cy.contains(".react-flow__node", "Wait A").click();
+      // React Flow tracks the Shift key itself (keydown), as a real keyboard does.
+      cy.get("body").type("{shift}", { release: false });
       cy.contains(".react-flow__node", "Wait B").click({ shiftKey: true });
+      cy.get("body").type("{shift}");
       cy.get(".react-flow__node.selected").should("have.length", 2);
       cy.get('[data-cy="multi-selection"]').within(() => cy.contains("button", /Delete 2 steps/).click());
       cy.get(".react-flow__node").should("have.length", 1).and("contain", "Done");

@@ -1,13 +1,17 @@
 "use client";
 
 import { formatDateTime, humanize } from "@/lib/format";
-import { useParams } from "next/navigation";
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { ActionDialog, Toast } from "@/components/action-dialog";
+import { AudienceImport } from "@/components/campaign/audience-import";
+import { ContactDrawer, ContactsTable, DispositionList, FunnelChart, type Funnel } from "@/components/campaign/results";
 import { FormSection } from "@/components/console/form-section";
-import { SectionRailLayout } from "@/components/console/section-rail";
+import { StatusBadge } from "@/components/console/list-shell";
 import { PageHeader } from "@/components/page-header";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { onReconnect, subscribe } from "@/lib/realtime";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,14 +26,7 @@ import {
 } from "@/components/ui/table";
 import { RoutingDialog, type RoutingChoice } from "@/components/routing-dialog";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
-import {
-  ClipboardList,
-  Eye,
-  PhoneOutgoing,
-  Settings2,
-  Users,
-  Play,
-} from "lucide-react";
+import { Phone } from "lucide-react";
 
 type Campaign = {
   id: string;
@@ -46,6 +43,26 @@ type Campaign = {
   contact_hours_end: string;
   attempt_cap: number;
   estimated_minutes_per_attempt: number;
+  max_calls_per_minute: number;
+  max_concurrent_calls: number;
+};
+type Estimate = {
+  eligible_contacts: number;
+  total_contacts: number;
+  minutes_per_attempt: number;
+  attempt_cap: number;
+  credits_per_connected_minute: number;
+  naira_per_credit: string;
+  expected_credits: number;
+  ceiling_credits: number;
+  expected_ngn: string;
+  ceiling_ngn: string;
+  contact_hours_start: string;
+  contact_hours_end: string;
+  max_calls_per_minute: number;
+  max_concurrent_calls: number;
+  windows: { time_zone: string; contacts: number; local_time: string | null; in_window: boolean }[];
+  pricing_note: string;
 };
 type Contact = {
   id: string;
@@ -104,14 +121,6 @@ type Preview = {
   pricing_status: "provisional";
   pricing_note: string;
 };
-type CsvContact = {
-  phone_number: string;
-  priority: number;
-  consent_ref: string;
-  consent_at: string;
-  consent_purpose: "service" | "operational" | "collections";
-  time_zone: string;
-};
 type Action = "approve" | "schedule" | "start" | "pause" | "resume" | "cancel";
 
 const actionCopy: Record<Action, {
@@ -158,112 +167,48 @@ const actionCopy: Record<Action, {
   },
 };
 
-function parseAudienceCsv(text: string): CsvContact[] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    if (quoted) {
-      if (character === '"' && text[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else if (character === '"') {
-        quoted = false;
-      } else {
-        field += character;
-      }
-    } else if (character === '"' && field.length === 0) {
-      quoted = true;
-    } else if (character === ",") {
-      row.push(field);
-      field = "";
-    } else if (character === "\n") {
-      row.push(field.replace(/\r$/, ""));
-      if (row.some((cell) => cell.trim())) rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += character;
-    }
-  }
-  if (quoted) throw new Error("The CSV contains an unclosed quoted field.");
-  row.push(field.replace(/\r$/, ""));
-  if (row.some((cell) => cell.trim())) rows.push(row);
-  if (rows.length < 2) throw new Error("The CSV needs a header and at least one contact.");
-
-  const headers = rows[0].map((header, index) =>
-    (index === 0 ? header.replace(/^\uFEFF/, "") : header).trim().toLowerCase(),
-  );
-  const requiredHeaders = [
-    "phone_number",
-    "consent_ref",
-    "consent_at",
-    "consent_purpose",
-    "time_zone",
-  ];
-  const missingHeaders = requiredHeaders.filter((header) => !headers.includes(header));
-  if (missingHeaders.length) {
-    throw new Error(`Missing CSV column(s): ${missingHeaders.join(", ")}.`);
-  }
-  if (new Set(headers).size !== headers.length) {
-    throw new Error("The CSV contains duplicate column names.");
-  }
-
-  const indexByHeader = new Map(headers.map((header, index) => [header, index]));
-  return rows.slice(1).map((cells, rowIndex) => {
-    const value = (header: string) => cells[indexByHeader.get(header) ?? -1]?.trim() ?? "";
-    const phoneNumber = value("phone_number");
-    const consentRef = value("consent_ref");
-    const consentAt = value("consent_at");
-    const purpose = value("consent_purpose");
-    const timeZone = value("time_zone");
-    const priorityText = value("priority");
-    const priority = priorityText ? Number(priorityText) : 100;
-    if (!phoneNumber || !consentRef || !consentAt || !timeZone) {
-      throw new Error(`Row ${rowIndex + 2} is missing required contact evidence.`);
-    }
-    const parsedDate = new Date(consentAt);
-    if (!Number.isFinite(parsedDate.getTime())) {
-      throw new Error(`Row ${rowIndex + 2} has an invalid consent_at date.`);
-    }
-    if (purpose !== "service" && purpose !== "operational" && purpose !== "collections") {
-      throw new Error(`Row ${rowIndex + 2} has an unsupported consent_purpose.`);
-    }
-    if (!Number.isInteger(priority) || priority < 1 || priority > 32767) {
-      throw new Error(`Row ${rowIndex + 2} has an invalid priority.`);
-    }
-    try {
-      new Intl.DateTimeFormat("en", { timeZone }).format();
-    } catch {
-      throw new Error(`Row ${rowIndex + 2} has an invalid IANA time_zone.`);
-    }
-    return {
-      phone_number: phoneNumber,
-      priority,
-      consent_ref: consentRef,
-      consent_at: parsedDate.toISOString(),
-      consent_purpose: purpose,
-      time_zone: timeZone,
-    };
-  });
-}
-
 function formatDate(value: string | null): string {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : formatDateTime(date);
 }
 
+
+const TABS = ["setup", "audience", "review", "results"] as const;
+type Tab = (typeof TABS)[number];
+
+function naira(value: string): string {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `₦${amount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `₦${value}`;
+}
+
+/** SPACE-62: the status decides where the designer lands. */
+function defaultTab(status: string, contacts: number): Tab {
+  if (["running", "paused", "completed", "cancelled"].includes(status)) return "results";
+  if (status === "draft" && contacts === 0) return "audience";
+  return status === "draft" ? "setup" : "review";
+}
+
 export default function CampaignDetailPage() {
+  return (
+    <Suspense>
+      <CampaignDetail />
+    </Suspense>
+  );
+}
+
+function CampaignDetail() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [audiences, setAudiences] = useState<Audience[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [funnel, setFunnel] = useState<Funnel | null>(null);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -272,64 +217,40 @@ export default function CampaignDetailPage() {
   const [pendingAction, setPendingAction] = useState<Action | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [toast, setToast] = useState("");
-  const [audienceName, setAudienceName] = useState("");
-  const [sourceReference, setSourceReference] = useState("");
-  const [csvFileName, setCsvFileName] = useState("");
-  const [csvContacts, setCsvContacts] = useState<CsvContact[]>([]);
-  const [attested, setAttested] = useState(false);
   const [scheduledStart, setScheduledStart] = useState("");
   const [scheduledEnd, setScheduledEnd] = useState("");
+  const [limits, setLimits] = useState({ start: "", end: "", rate: "", concurrency: "" });
+  const [testPhone, setTestPhone] = useState("");
+  const [testResult, setTestResult] = useState("");
+  const [drawerContact, setDrawerContact] = useState<string | null>(null);
+  const [liveTick, setLiveTick] = useState(0);
+  const tabParam = search.get("tab") as Tab | null;
 
-  async function load() {
-    const [row, contactRows, attemptRows, audienceRows, review] = await Promise.all([
-      tenantApi<Campaign>(`/campaigns/${params.id}`),
-      tenantPage<Contact>(`/campaigns/${params.id}/contacts`),
-      tenantPage<Attempt>(`/campaigns/${params.id}/attempts`),
-      tenantPage<Audience>(`/campaigns/${params.id}/audiences`),
-      tenantApi<Preview>(`/campaigns/${params.id}/preview`),
+  const load = useCallback(async () => {
+    const id = params.id;
+    const [row, contactRows, attemptRows, audienceRows, review, cost, results] = await Promise.all([
+      tenantApi<Campaign>(`/campaigns/${id}`),
+      tenantPage<Contact>(`/campaigns/${id}/contacts`),
+      tenantPage<Attempt>(`/campaigns/${id}/attempts`),
+      tenantPage<Audience>(`/campaigns/${id}/audiences`),
+      tenantApi<Preview>(`/campaigns/${id}/preview`),
+      tenantApi<Estimate>(`/campaigns/${id}/estimate`),
+      tenantApi<Funnel>(`/campaigns/${id}/funnel`),
     ]);
     setCampaign(row);
     setContacts(contactRows);
     setAttempts(attemptRows);
     setAudiences(audienceRows);
     setPreview(review);
-  }
-
-  async function clearCampaignWorkflow() {
-    setBusy(true);
-    setError("");
-    try {
-      const updated = await tenantApi<Campaign>(`/campaigns/${params.id}/orchestration`, {
-        method: "PATCH",
-        body: JSON.stringify({ clear_workflow: true }),
-      });
-      setCampaign(updated);
-      setToast("Campaign uses the simple agent-direct path.");
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not clear workflow bind.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function bindCampaignWorkflow(choice: RoutingChoice) {
-    if (choice.kind !== "workflow") return;
-    setBusy(true);
-    setError("");
-    try {
-      const updated = await tenantApi<Campaign>(`/campaigns/${params.id}/orchestration`, {
-        method: "PATCH",
-        body: JSON.stringify({ workflow_definition_id: choice.workflow_definition_id }),
-      });
-      setCampaign(updated);
-      setToast("Campaign will use the workflow for each dial.");
-      setPickWorkflow(false);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not bind workflow.");
-    } finally {
-      setBusy(false);
-    }
-  }
+    setEstimate(cost);
+    setFunnel(results);
+    setLimits({
+      start: row.contact_hours_start.slice(0, 5),
+      end: row.contact_hours_end.slice(0, 5),
+      rate: String(row.max_calls_per_minute),
+      concurrency: String(row.max_concurrent_calls),
+    });
+  }, [params.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -345,64 +266,102 @@ export default function CampaignDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.id, loadAttempt]);
+  }, [load, loadAttempt]);
 
-  async function selectCsv(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    setCsvFileName(file?.name ?? "");
-    setCsvContacts([]);
-    setError("");
-    if (!file) return;
+  // STUDIO-64: live progress. Frames carry ids; refetch the results (debounced) without a reload.
+  const refreshTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const refresh = () => {
+      window.clearTimeout(refreshTimer.current);
+      refreshTimer.current = window.setTimeout(() => {
+        void Promise.all([
+          tenantApi<Funnel>(`/campaigns/${params.id}/funnel`).then(setFunnel),
+          tenantPage<Contact>(`/campaigns/${params.id}/contacts`).then(setContacts),
+          tenantPage<Attempt>(`/campaigns/${params.id}/attempts`).then(setAttempts),
+          tenantApi<Campaign>(`/campaigns/${params.id}`).then(setCampaign),
+        ])
+          .then(() => setLiveTick((tick) => tick + 1))
+          .catch(() => undefined);
+      }, 300);
+    };
+    const offCampaign = subscribe("campaign.updated", (payload) => {
+      if (payload.campaign_id === params.id) refresh();
+    });
+    const offInteraction = subscribe("interaction.updated", refresh);
+    const offReconnect = onReconnect(refresh);
+    return () => {
+      offCampaign();
+      offInteraction();
+      offReconnect();
+      window.clearTimeout(refreshTimer.current);
+    };
+  }, [params.id]);
+
+  function setTab(next: string) {
+    const query = new URLSearchParams(search.toString());
+    query.set("tab", next);
+    router.replace(`${pathname}?${query.toString()}`, { scroll: false });
+  }
+
+  async function reloadAfter(message: string) {
+    setToast(message);
     try {
-      setCsvContacts(parseAudienceCsv(await file.text()));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not read the CSV file.");
+      await load();
+    } catch {
+      setLoadError("The change was saved, but the latest campaign data could not be loaded.");
     }
   }
 
-  async function importAudience() {
-    setError("");
+  async function patchOrchestration(body: object, message: string) {
     setBusy(true);
+    setError("");
     try {
-      let result: Audience;
-      try {
-        result = await tenantApi<Audience>(`/campaigns/${params.id}/audiences`, {
-          method: "POST",
-          body: JSON.stringify({
-            name: audienceName.trim(),
-            source_reference: sourceReference.trim(),
-            consent_attested: true,
-            contacts: csvContacts,
-          }),
-        });
-      } catch (caught) {
-        const uncertain =
-          !(caught instanceof ApiError) || caught.status === 0 || caught.status >= 500;
-        if (uncertain) {
-          setError("Could not confirm the audience import. Refresh the audience list before retrying.");
-          try {
-            await load();
-          } catch {
-            setLoadError("The import outcome could not be verified. Refresh before retrying.");
-          }
-        } else {
-          setError(caught.message);
-        }
-        return;
-      }
-      setToast(
-        `Audience staged: ${result.total_contacts} contact(s) accepted, ${result.invalid_contacts} row(s) rejected.`,
+      setCampaign(await tenantApi<Campaign>(`/campaigns/${params.id}/orchestration`, { method: "PATCH", body: JSON.stringify(body) }));
+      setToast(message);
+      setPickWorkflow(false);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not change the orchestration.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveLimits() {
+    setBusy(true);
+    setError("");
+    try {
+      await tenantApi<Campaign>(`/campaigns/${params.id}/limits`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          contact_hours_start: `${limits.start}:00`,
+          contact_hours_end: `${limits.end}:00`,
+          max_calls_per_minute: Number(limits.rate),
+          max_concurrent_calls: Number(limits.concurrency),
+        }),
+      });
+      await reloadAfter("Contact hours and limits saved.");
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not save the limits.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testCall() {
+    setBusy(true);
+    setTestResult("");
+    try {
+      const result = await tenantApi<{ status: string; phone_number: string; error: string }>(`/campaigns/${params.id}/test-call`, {
+        method: "POST",
+        body: JSON.stringify({ phone_number: testPhone }),
+      });
+      setTestResult(
+        result.status === "dialing"
+          ? `Calling ${result.phone_number} now with this campaign’s agent. It isn’t counted in results.`
+          : `The call could not be placed (${humanize(result.status)})${result.error ? `: ${result.error}` : "."}`,
       );
-      setAudienceName("");
-      setSourceReference("");
-      setCsvFileName("");
-      setCsvContacts([]);
-      setAttested(false);
-      try {
-        await load();
-      } catch {
-        setLoadError("The audience import succeeded, but the latest review could not be loaded.");
-      }
+    } catch (caught) {
+      setTestResult(caught instanceof ApiError ? caught.message : "Could not place the test call.");
     } finally {
       setBusy(false);
     }
@@ -420,64 +379,72 @@ export default function CampaignDetailPage() {
           scheduled_end: scheduledEnd ? new Date(scheduledEnd).toISOString() : null,
         });
       }
-      const updated = await tenantApi<Campaign>(`/campaigns/${params.id}/${action}`, {
-        method: "POST",
-        body,
-      });
-      setCampaign(updated);
-      const completedAction: Record<Action, string> = {
-        approve: "approved",
-        schedule: "scheduled",
-        start: "started",
-        pause: "paused",
-        resume: "resumed",
-        cancel: "cancelled",
-      };
-      setToast(`Campaign ${completedAction[action]}.`);
+      setCampaign(await tenantApi<Campaign>(`/campaigns/${params.id}/${action}`, { method: "POST", body }));
+      const done: Record<Action, string> = { approve: "approved", schedule: "scheduled", start: "started", pause: "paused", resume: "resumed", cancel: "cancelled" };
       setPendingAction(null);
-      try {
-        await load();
-      } catch {
-        setLoadError("The campaign command succeeded, but the latest review and outcomes could not be loaded.");
-      }
+      await reloadAfter(`Campaign ${done[action]}.`);
+      if (action === "start") setTab("results");
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "The campaign command failed.");
       try {
         await load();
       } catch {
-        setLoadError(
-          "The command outcome could not be verified because the campaign status could not be refreshed. Refresh before retrying.",
-        );
+        setLoadError("The command outcome could not be verified because the campaign status could not be refreshed. Refresh before retrying.");
       }
     } finally {
       setBusy(false);
     }
   }
 
-  const canStart = campaign?.status === "approved" || campaign?.status === "scheduled";
-  const canCancel = campaign && campaign.status !== "completed" && campaign.status !== "cancelled";
-  const canImport = campaign?.status === "draft" || campaign?.status === "approved";
-  const canSchedule = campaign?.status === "approved" || campaign?.status === "scheduled";
+  const status = campaign?.status ?? "";
+  const canStart = status === "approved" || status === "scheduled";
+  const canCancel = Boolean(campaign) && status !== "completed" && status !== "cancelled";
+  const canImport = status === "draft" || status === "approved";
+  const canSchedule = status === "approved" || status === "scheduled";
+  const canEditLimits = ["draft", "approved", "scheduled", "paused"].includes(status);
   const confirmation = pendingAction ? actionCopy[pendingAction] : null;
+  const tab: Tab = tabParam && TABS.includes(tabParam) ? tabParam : campaign ? defaultTab(status, contacts.length) : "setup";
+  const contactWindow = estimate ? `${estimate.contact_hours_start}–${estimate.contact_hours_end} in each contact’s local time` : "";
 
-  const railSections = [
-    { id: "sec-configuration", label: "Configuration", icon: Settings2 },
-    { id: "sec-audience", label: "Audience", icon: ClipboardList },
-    ...(preview ? [{ id: "sec-preview", label: "Preview", icon: Eye }] : []),
-    { id: "sec-run", label: "Run", icon: Play },
-    { id: "sec-contacts", label: "Contacts", icon: Users },
-    { id: "sec-attempts", label: "Attempts", icon: PhoneOutgoing },
-  ];
+  const runControls = campaign ? (
+    <div className="flex flex-wrap items-center gap-2" data-cy="run-controls">
+      <StatusBadge status={status} />
+      {canStart ? (
+        <Button size="sm" variant="brand" data-cy="campaign-start" disabled={busy || !preview?.can_approve} onClick={() => setPendingAction("start")}>
+          Start
+        </Button>
+      ) : null}
+      {status === "running" ? (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => setPendingAction("pause")}>
+          Pause
+        </Button>
+      ) : null}
+      {status === "paused" ? (
+        <Button size="sm" variant="outline" disabled={busy || !preview?.can_approve} onClick={() => setPendingAction("resume")}>
+          Resume
+        </Button>
+      ) : null}
+      {canCancel ? (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => setPendingAction("cancel")}>
+          Cancel
+        </Button>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <main className="space-y-6">
       <PageHeader
         title={campaign?.name ?? "Campaign"}
         eyebrow="Build & manage"
-        description="Review compliance, stage an audience, inspect forecasts, and manage campaign outcomes."
-        actions={campaign ? <Badge variant="outline">{humanize(campaign.status)}</Badge> : null}
+        description="Set up, load an audience, review cost and compliance, then follow results live."
+        actions={runControls}
       />
-      {loading ? <p role="status" className="text-muted-foreground text-sm">Loading campaign…</p> : null}
+      {loading ? (
+        <p role="status" className="text-muted-foreground text-sm">
+          Loading campaign…
+        </p>
+      ) : null}
       {loadError ? (
         <div role="alert" className="space-y-2 text-sm text-critical">
           <p>{loadError}</p>
@@ -486,395 +453,300 @@ export default function CampaignDetailPage() {
           </Button>
         </div>
       ) : null}
-      {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
-      {!loading && !loadError && campaign ? (
-        <SectionRailLayout sections={railSections}>
-          <FormSection
-            id="sec-configuration"
-            title="Campaign configuration"
-            description="Contact hours apply in each contact's IANA time zone. Planning duration feeds the provisional credit forecast."
-          >
-            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-              <div>
-                <dt className="text-muted-foreground">Purpose</dt>
-                <dd className="capitalize">{campaign.purpose}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Pinned voice agent version</dt>
-                <dd>{campaign.voice_agent_version_id ?? "Missing"}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Orchestration</dt>
-                <dd>
-                  {campaign.workflow_definition_id
-                    ? `Workflow ${campaign.workflow_definition_id}`
-                    : "Simple (agent-direct)"}
-                </dd>
-              </div>
-              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void clearCampaignWorkflow()}
-                >
-                  Use the agent only
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setPickWorkflow(true)}
-                >
-                  Choose a workflow…
-                </Button>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Contact hours</dt>
-                <dd>
-                  {campaign.contact_hours_start}–{campaign.contact_hours_end}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Maximum attempts</dt>
-                <dd>{campaign.attempt_cap}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Planning duration</dt>
-                <dd>{campaign.estimated_minutes_per_attempt} minutes per attempt</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Scheduled window</dt>
-                <dd>
-                  {formatDate(campaign.scheduled_start)} – {formatDate(campaign.scheduled_end)}
-                </dd>
-              </div>
-            </dl>
-          </FormSection>
+      {error ? (
+        <p role="alert" className="text-sm text-critical">
+          {error}
+        </p>
+      ) : null}
+      {!preview?.can_approve && (canStart || status === "paused") ? (
+        <p role="status" className="text-muted-foreground text-sm">
+          Start and resume stay disabled until the campaign-level checks pass and at least one contact is eligible. See Review &amp; schedule.
+        </p>
+      ) : null}
 
-          <FormSection
-            id="sec-audience"
-            title="Audience and compliance review"
-            description="CSV columns: phone_number, consent_ref, consent_at, consent_purpose, time_zone, and optional priority. Evidence references are operator-provided and are not independently verified by the system."
-          >
-            {canImport ? (
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="audience-name">Audience name</Label>
-                  <Input
-                    id="audience-name"
-                    value={audienceName}
-                    onChange={(event) => setAudienceName(event.target.value)}
-                  />
+      {!loading && !loadError && campaign ? (
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList data-cy="campaign-tabs">
+            <TabsTrigger value="setup" data-cy="tab-setup">Setup</TabsTrigger>
+            <TabsTrigger value="audience" data-cy="tab-audience">Audience</TabsTrigger>
+            <TabsTrigger value="review" data-cy="tab-review">Review &amp; schedule</TabsTrigger>
+            <TabsTrigger value="results" data-cy="tab-results">Results</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="setup" className="space-y-6 pt-4">
+            <FormSection id="sec-configuration" title="Campaign configuration" description="Contact hours apply in each contact's IANA time zone.">
+              <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <dt className="text-muted-foreground">Purpose</dt>
+                  <dd>{humanize(campaign.purpose)}</dd>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="audience-source">Source reference</Label>
-                  <Input
-                    id="audience-source"
-                    value={sourceReference}
-                    onChange={(event) => setSourceReference(event.target.value)}
-                    placeholder="CRM export, case, or approval reference"
-                  />
+                <div>
+                  <dt className="text-muted-foreground">Pinned voice agent version</dt>
+                  <dd>{campaign.voice_agent_version_id ?? "Missing"}</dd>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="audience-csv">Contact CSV</Label>
-                  <Input
-                    id="audience-csv"
-                    type="file"
-                    accept=".csv,text/csv"
-                    onChange={(event) => void selectCsv(event)}
-                  />
-                  {csvFileName ? (
-                    <p className="text-muted-foreground text-xs">
-                      {csvFileName}: {csvContacts.length} parsed contact(s)
-                    </p>
-                  ) : null}
+                <div>
+                  <dt className="text-muted-foreground">Orchestration</dt>
+                  <dd>{campaign.workflow_definition_id ? `Workflow ${campaign.workflow_definition_id}` : "Simple (agent-direct)"}</dd>
                 </div>
-                <label className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={attested}
-                    onChange={(event) => setAttested(event.target.checked)}
-                  />
-                  <span>
-                    I confirm these records have documented consent for this campaign purpose and
-                    each reference identifies that evidence.
-                  </span>
-                </label>
-                <div className="md:col-span-2">
-                  <Button
-                    disabled={busy || !audienceName.trim() || !csvContacts.length || !attested}
-                    onClick={() => void importAudience()}
-                  >
-                    {busy ? "Importing…" : "Import audience"}
+                <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void patchOrchestration({ clear_workflow: true }, "Campaign uses the simple agent-direct path.")}>
+                    Use the agent only
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setPickWorkflow(true)}>
+                    Choose a workflow…
                   </Button>
                 </div>
+                <div>
+                  <dt className="text-muted-foreground">Maximum attempts</dt>
+                  <dd>{campaign.attempt_cap}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Planning duration</dt>
+                  <dd>{campaign.estimated_minutes_per_attempt} minutes per attempt</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Scheduled window</dt>
+                  <dd>
+                    {formatDate(campaign.scheduled_start)} – {formatDate(campaign.scheduled_end)}
+                  </dd>
+                </div>
+              </dl>
+            </FormSection>
+          </TabsContent>
+
+          <TabsContent value="audience" className="space-y-6 pt-4">
+            <FormSection id="sec-audience" title="Import contacts" description="Upload a CSV, map its columns and check it. Only valid rows are imported; rejected rows can be downloaded with their reasons.">
+              {canImport ? (
+                <AudienceImport campaignId={campaign.id} defaultTimeZone="Africa/Lagos" onImported={(message) => void reloadAfter(message)} />
+              ) : (
+                <p className="text-muted-foreground text-sm">Audience imports are locked while this campaign is {humanize(status).toLowerCase()}.</p>
+              )}
+            </FormSection>
+            <FormSection id="sec-audiences" title="Staged audiences" description={`${contacts.length} contact(s) in this campaign.`}>
+              {audiences.length ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Audience</TableHead>
+                      <TableHead>Source</TableHead>
+                      <TableHead>Accepted</TableHead>
+                      <TableHead>Rejected</TableHead>
+                      <TableHead>Attested</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {audiences.map((audience) => (
+                      <TableRow key={audience.id} data-cy="audience-row">
+                        <TableCell>{audience.name}</TableCell>
+                        <TableCell>{audience.source_reference || "—"}</TableCell>
+                        <TableCell>{audience.total_contacts}</TableCell>
+                        <TableCell>{audience.invalid_contacts}</TableCell>
+                        <TableCell>{audience.consent_attested ? `Yes · ${formatDate(audience.consent_attested_at)}` : "No"}</TableCell>
+                        <TableCell>{humanize(audience.status)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <p className="text-muted-foreground text-sm">No audiences staged.</p>
+              )}
+            </FormSection>
+          </TabsContent>
+
+          <TabsContent value="review" className="space-y-6 pt-4">
+            {estimate ? (
+              <FormSection id="sec-estimate" title="Estimated cost" description="Provisional: built from the per-minute rate and the planning duration. Nothing is reserved or charged.">
+                <div className="grid gap-3 sm:grid-cols-2" data-cy="campaign-estimate">
+                  <div className="bg-muted rounded-xl p-3 text-sm">
+                    <p className="text-muted-foreground text-xs">Expected (every eligible contact connects once)</p>
+                    <p className="text-metric font-semibold tabular-nums" data-cy="estimate-credits">
+                      {estimate.expected_credits.toLocaleString()} credits
+                    </p>
+                    <p className="font-medium" data-cy="estimate-ngn">
+                      ≈ {naira(estimate.expected_ngn)}
+                    </p>
+                  </div>
+                  <div className="bg-muted rounded-xl p-3 text-sm">
+                    <p className="text-muted-foreground text-xs">Ceiling (every contact uses all {estimate.attempt_cap} attempts)</p>
+                    <p className="text-metric font-semibold tabular-nums">{estimate.ceiling_credits.toLocaleString()} credits</p>
+                    <p className="font-medium">≈ {naira(estimate.ceiling_ngn)}</p>
+                  </div>
+                </div>
+                <p role="note" className="text-muted-foreground text-xs">
+                  {estimate.eligible_contacts} eligible contact(s) × {estimate.minutes_per_attempt} min × {estimate.credits_per_connected_minute} credits/min. {estimate.pricing_note}
+                </p>
+              </FormSection>
+            ) : null}
+
+            <FormSection id="sec-window" title="Contact hours and limits" description="Calls are only placed inside these hours in each recipient's own time zone.">
+              <div className="grid gap-3 sm:grid-cols-4">
+                {(
+                  [
+                    ["start", "Earliest local time", "time"],
+                    ["end", "Latest local time", "time"],
+                    ["rate", "Calls per minute", "number"],
+                    ["concurrency", "Calls at once", "number"],
+                  ] as const
+                ).map(([key, label, type]) => (
+                  <div key={key} className="space-y-1">
+                    <Label htmlFor={`limit-${key}`}>{label}</Label>
+                    <Input
+                      id={`limit-${key}`}
+                      type={type}
+                      min={type === "number" ? 1 : undefined}
+                      disabled={!canEditLimits}
+                      value={limits[key]}
+                      onChange={(event) => setLimits((current) => ({ ...current, [key]: event.target.value }))}
+                    />
+                  </div>
+                ))}
               </div>
-            ) : (
-              <p className="text-muted-foreground text-sm">
-                Audience imports are locked while this campaign is {humanize(campaign.status).toLowerCase()}.
-              </p>
-            )}
-            {audiences.length ? (
+              {canEditLimits ? (
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void saveLimits()}>
+                  Save hours and limits
+                </Button>
+              ) : null}
+              {estimate?.windows.length ? (
+                <Table data-cy="zone-windows">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Recipient time zone</TableHead>
+                      <TableHead>Pending contacts</TableHead>
+                      <TableHead>Local time now</TableHead>
+                      <TableHead>Callable now</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {estimate.windows.map((zone) => (
+                      <TableRow key={zone.time_zone}>
+                        <TableCell>{zone.time_zone}</TableCell>
+                        <TableCell>{zone.contacts}</TableCell>
+                        <TableCell>{zone.local_time ?? "Invalid zone"}</TableCell>
+                        <TableCell>{zone.in_window ? "Yes" : "No, outside hours"}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : null}
+            </FormSection>
+
+            <FormSection id="sec-test-call" title="Test call to yourself" description="Rings your phone with this campaign's pinned agent before launch. It isn't added to the campaign's attempts or results.">
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="test-phone">Your phone number</Label>
+                  <Input id="test-phone" data-cy="test-call-phone" placeholder="+2348012345678" value={testPhone} onChange={(event) => setTestPhone(event.target.value)} />
+                </div>
+                <Button variant="outline" data-cy="test-call" disabled={busy || testPhone.trim().length < 5 || status === "completed" || status === "cancelled"} onClick={() => void testCall()}>
+                  <Phone size={13} /> Call me
+                </Button>
+              </div>
+              {testResult ? (
+                <p role="status" className="text-sm" data-cy="test-call-result">
+                  {testResult}
+                </p>
+              ) : null}
+            </FormSection>
+
+            {preview ? (
+              <FormSection id="sec-preview" title="Compliance review" description={`${preview.eligible_contacts} eligible · ${preview.blocked_contacts} blocked · ${preview.invalid_contacts} invalid import row(s)`}>
+                <ul className="space-y-2">
+                  {preview.checks.map((check) => (
+                    <li key={check.code} className="rounded-xl border p-3 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={check.passed ? "outline" : check.blocking ? "destructive" : "secondary"}>
+                          {check.passed ? "Passed" : check.blocking ? "Blocked" : "Attention"}
+                        </Badge>
+                        <span className="font-medium">{check.label}</span>
+                        {check.affected_contacts > 0 ? <span className="text-muted-foreground">{check.affected_contacts} affected</span> : null}
+                      </div>
+                      <p className="text-muted-foreground mt-1">{check.message}</p>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex flex-wrap gap-2">
+                  {status === "draft" ? (
+                    <Button disabled={busy || !preview.can_approve} onClick={() => setPendingAction("approve")}>
+                      Approve
+                    </Button>
+                  ) : null}
+                  {canSchedule ? (
+                    <>
+                      <div className="space-y-1">
+                        <Label htmlFor="scheduled-start">Start time (optional)</Label>
+                        <Input id="scheduled-start" type="datetime-local" value={scheduledStart} onChange={(event) => setScheduledStart(event.target.value)} />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="scheduled-end">End time (optional)</Label>
+                        <Input id="scheduled-end" type="datetime-local" value={scheduledEnd} onChange={(event) => setScheduledEnd(event.target.value)} />
+                      </div>
+                      <div className="flex items-end">
+                        <Button variant="outline" disabled={busy} onClick={() => setPendingAction("schedule")}>
+                          Save schedule
+                        </Button>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              </FormSection>
+            ) : null}
+          </TabsContent>
+
+          <TabsContent value="results" className="space-y-6 pt-4">
+            <FormSection id="sec-funnel" title="Funnel" description="Live: updates as calls progress.">
+              {funnel ? <FunnelChart funnel={funnel} /> : <p className="text-muted-foreground text-sm">Results could not be loaded.</p>}
+            </FormSection>
+            <FormSection id="sec-dispositions" title="Outcomes by disposition">
+              {funnel ? <DispositionList funnel={funnel} /> : null}
+            </FormSection>
+            <FormSection id="sec-contacts" title="Contacts" description="Click a contact to see every attempt and its outcome.">
+              <ContactsTable contacts={contacts} attemptCap={campaign.attempt_cap} onOpen={setDrawerContact} />
+            </FormSection>
+            <FormSection id="sec-attempts" title="Dial attempts">
+              {attempts.some((attempt) => attempt.status === "unknown") ? (
+                <p role="note" className="text-sm">
+                  An unknown provider outcome blocks another attempt until a provider event reconciles it. Do not retry an unresolved call.
+                </p>
+              ) : null}
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Audience</TableHead>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Accepted</TableHead>
-                    <TableHead>Rejected</TableHead>
-                    <TableHead>Attested</TableHead>
+                    <TableHead>Attempt</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Provider call ID</TableHead>
+                    <TableHead>Outcome / error</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableHead>Connected / ended</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {audiences.map((audience) => (
-                    <TableRow key={audience.id}>
-                      <TableCell>{audience.name}</TableCell>
-                      <TableCell>{audience.source_reference || "—"}</TableCell>
-                      <TableCell>{audience.total_contacts}</TableCell>
-                      <TableCell>{audience.invalid_contacts}</TableCell>
-                      <TableCell>
-                        {audience.consent_attested
-                          ? `Yes · ${audience.consent_attested_by_id ?? "operator"} · ${formatDate(audience.consent_attested_at)}`
-                          : "No"}
+                  {attempts.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-muted-foreground">
+                        No attempts yet.
                       </TableCell>
-                      <TableCell>{humanize(audience.status)}</TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    attempts.map((attempt) => (
+                      <TableRow key={attempt.id}>
+                        <TableCell>{attempt.attempt_number}</TableCell>
+                        <TableCell>{humanize(attempt.status)}</TableCell>
+                        <TableCell>{attempt.provider_call_id || "Pending"}</TableCell>
+                        <TableCell>{attempt.error_message || attempt.error_code || "—"}</TableCell>
+                        <TableCell>{formatDate(attempt.created_at)}</TableCell>
+                        <TableCell>
+                          {formatDate(attempt.connected_at)} / {formatDate(attempt.ended_at)}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
-            ) : (
-              <p className="text-muted-foreground text-sm">No audiences staged.</p>
-            )}
-          </FormSection>
-
-          {preview ? (
-            <FormSection
-              id="sec-preview"
-              title="Pre-launch preview"
-              description={`${preview.eligible_contacts} eligible · ${preview.blocked_contacts} blocked · ${preview.invalid_contacts} invalid import row(s)`}
-            >
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="bg-muted rounded-xl p-3 text-sm">
-                  <p className="font-medium">
-                    Expected scenario: {preview.expected_charge_credits.toLocaleString()} credits
-                  </p>
-                  <p className="text-muted-foreground">
-                    If all eligible contacts connect for the planning duration.
-                  </p>
-                </div>
-                <div className="bg-muted rounded-xl p-3 text-sm">
-                  <p className="font-medium">
-                    Retry ceiling scenario: {preview.retry_ceiling_credits.toLocaleString()} credits
-                  </p>
-                  <p className="text-muted-foreground">
-                    Assumes every eligible contact reaches the configured attempt cap.
-                  </p>
-                </div>
-              </div>
-              <p role="note" className="text-sm font-medium">
-                Provisional forecast only: {preview.rate_credits_per_connected_minute} credits per
-                connected minute. {preview.pricing_note}
-              </p>
-              <ul className="space-y-2">
-                {preview.checks.map((check) => (
-                  <li key={check.code} className="rounded-xl border p-3 text-sm">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge
-                        variant={
-                          check.passed ? "outline" : check.blocking ? "destructive" : "secondary"
-                        }
-                      >
-                        {check.passed ? "Passed" : check.blocking ? "Blocked" : "Attention"}
-                      </Badge>
-                      <span className="font-medium">{check.label}</span>
-                      {check.affected_contacts > 0 ? (
-                        <span className="text-muted-foreground">
-                          {check.affected_contacts} affected
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-muted-foreground mt-1">{check.message}</p>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex flex-wrap gap-2">
-                {campaign.status === "draft" ? (
-                  <Button
-                    disabled={busy || !preview.can_approve}
-                    onClick={() => setPendingAction("approve")}
-                  >
-                    Approve
-                  </Button>
-                ) : null}
-                {canSchedule ? (
-                  <>
-                    <div className="space-y-1">
-                      <Label htmlFor="scheduled-start">Start time (optional)</Label>
-                      <Input
-                        id="scheduled-start"
-                        type="datetime-local"
-                        value={scheduledStart}
-                        onChange={(event) => setScheduledStart(event.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="scheduled-end">End time (optional)</Label>
-                      <Input
-                        id="scheduled-end"
-                        type="datetime-local"
-                        value={scheduledEnd}
-                        onChange={(event) => setScheduledEnd(event.target.value)}
-                      />
-                    </div>
-                    <div className="flex items-end">
-                      <Button
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => setPendingAction("schedule")}
-                      >
-                        Save schedule
-                      </Button>
-                    </div>
-                  </>
-                ) : null}
-              </div>
             </FormSection>
-          ) : null}
-
-          <FormSection id="sec-run" title="Run controls">
-            <div className="flex flex-wrap gap-2">
-              {canStart ? (
-                <Button
-                  disabled={busy || !preview?.can_approve}
-                  onClick={() => setPendingAction("start")}
-                >
-                  Start
-                </Button>
-              ) : null}
-              {campaign.status === "running" ? (
-                <Button variant="outline" disabled={busy} onClick={() => setPendingAction("pause")}>
-                  Pause
-                </Button>
-              ) : null}
-              {campaign.status === "paused" ? (
-                <Button
-                  variant="outline"
-                  disabled={busy || !preview?.can_approve}
-                  onClick={() => setPendingAction("resume")}
-                >
-                  Resume
-                </Button>
-              ) : null}
-              {canCancel ? (
-                <Button variant="outline" disabled={busy} onClick={() => setPendingAction("cancel")}>
-                  Cancel
-                </Button>
-              ) : null}
-            </div>
-            {!preview?.can_approve && (canStart || campaign.status === "paused") ? (
-              <p role="status" className="text-muted-foreground text-sm">
-                Start and resume are disabled until campaign-level checks pass and at least one
-                contact is eligible.
-              </p>
-            ) : null}
-          </FormSection>
-
-          <FormSection id="sec-contacts" title="Contacts and retry eligibility">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Phone</TableHead>
-                  <TableHead>Consent evidence</TableHead>
-                  <TableHead>Purpose</TableHead>
-                  <TableHead>Time zone</TableHead>
-                  <TableHead>State / attempts</TableHead>
-                  <TableHead>Next eligible</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {contacts.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground">
-                      No contacts yet.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  contacts.map((contact) => (
-                    <TableRow key={contact.id}>
-                      <TableCell>{contact.phone_number}</TableCell>
-                      <TableCell>
-                        <span>{contact.consent_ref || "Missing reference"}</span>
-                        <span className="text-muted-foreground block text-xs">
-                          {formatDate(contact.consent_at)}
-                        </span>
-                      </TableCell>
-                      <TableCell>{contact.consent_purpose || "Missing"}</TableCell>
-                      <TableCell>{contact.time_zone || "Missing"}</TableCell>
-                      <TableCell>
-                        {humanize(contact.status)} · {contact.attempt_count}/{campaign.attempt_cap}
-                        {contact.finished_reason ? (
-                          <span className="text-muted-foreground block text-xs">
-                            {contact.finished_reason}
-                          </span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>{formatDate(contact.next_available_at)}</TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </FormSection>
-
-          <FormSection id="sec-attempts" title="Dial attempts and outcomes">
-            {attempts.some((attempt) => attempt.status === "unknown") ? (
-              <p role="note" className="text-sm">
-                An unknown provider outcome blocks another attempt until a provider event
-                reconciles it. Do not retry an unresolved call; manual resolution is not available
-                in this interface.
-              </p>
-            ) : null}
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Attempt</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Provider call ID</TableHead>
-                  <TableHead>Outcome / error</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Connected / ended</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {attempts.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground">
-                      No attempts yet.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  attempts.map((attempt) => (
-                    <TableRow key={attempt.id}>
-                      <TableCell>{attempt.attempt_number}</TableCell>
-                      <TableCell>{humanize(attempt.status)}</TableCell>
-                      <TableCell>{attempt.provider_call_id || "Pending"}</TableCell>
-                      <TableCell>
-                        {attempt.error_message || attempt.error_code || "—"}
-                      </TableCell>
-                      <TableCell>{formatDate(attempt.created_at)}</TableCell>
-                      <TableCell>
-                        {formatDate(attempt.connected_at)} / {formatDate(attempt.ended_at)}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </FormSection>
-        </SectionRailLayout>
+          </TabsContent>
+        </Tabs>
       ) : null}
+
       <ActionDialog
         open={pendingAction !== null && confirmation !== null}
         title={confirmation?.title ?? ""}
@@ -887,7 +759,29 @@ export default function CampaignDetailPage() {
           if (pendingAction) void command(pendingAction);
         }}
         onClose={() => setPendingAction(null)}
-      />
+      >
+        {pendingAction === "start" && estimate ? (
+          // STUDIO-62: who, when and what it should cost, before any call is placed.
+          <dl className="space-y-1.5 rounded-lg border p-3 text-sm" data-cy="start-summary">
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground">Contacts to call</dt>
+              <dd className="font-medium" data-cy="start-contacts">
+                {estimate.eligible_contacts.toLocaleString()}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground">Window</dt>
+              <dd className="text-right font-medium">{contactWindow}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground">Estimated cost</dt>
+              <dd className="text-right font-medium" data-cy="start-cost">
+                {estimate.expected_credits.toLocaleString()} credits · ≈ {naira(estimate.expected_ngn)}
+              </dd>
+            </div>
+          </dl>
+        ) : null}
+      </ActionDialog>
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
       <RoutingDialog
         open={pickWorkflow}
@@ -897,8 +791,11 @@ export default function CampaignDetailPage() {
         allowAgent={false}
         allowClear={false}
         busy={busy}
-        onSave={bindCampaignWorkflow}
+        onSave={(choice: RoutingChoice) => {
+          if (choice.kind === "workflow") void patchOrchestration({ workflow_definition_id: choice.workflow_definition_id }, "Campaign will use the workflow for each dial.");
+        }}
       />
+      {campaign ? <ContactDrawer campaignId={campaign.id} contactId={drawerContact} version={liveTick} onClose={() => setDrawerContact(null)} /> : null}
     </main>
   );
 }
