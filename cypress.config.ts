@@ -462,6 +462,35 @@ print(json.dumps({"evaluation_id": str(row.id)}))
   return parseJson(djangoShell(script));
 }
 
+/**
+ * A final service-v1 grade with evidence (S29). The evidence/ack columns are newer than some
+ * API checkouts' models, so they are written with SQL after the ORM insert.
+ */
+function seedGradedReview({ organisationId, interactionId }: { organisationId: string; interactionId: string }) {
+  const evidence = [
+    { dimension: "Accuracy", turn: 2, start_ms: 21000, end_ms: 30000, note: "Quoted the correct card fee" },
+    { dimension: "Greeting & ID&V", turn: 1, start_ms: 6000, end_ms: 21000, note: "Skipped the date-of-birth check" },
+  ];
+  const script = `
+import json
+from django.db import connection
+from apps.interactions.models import Interaction, QualityEvaluation
+interaction = Interaction.objects.get(pk=${JSON.stringify(interactionId)}, organisation_id=${JSON.stringify(organisationId)})
+row = QualityEvaluation.objects.create(
+    organisation_id=${JSON.stringify(organisationId)},
+    interaction=interaction,
+    rubric_key="service-v1",
+    total_score=61,
+    score_breakdown={"Accuracy": 14, "Empathy & tone": 12, "Greeting & ID&V": 8, "Policy compliance": 12, "Understanding need": 15},
+    status="final",
+)
+with connection.cursor() as cursor:
+    cursor.execute("UPDATE interactions_qualityevaluation SET evidence = %s::jsonb WHERE id = %s", [json.dumps(${JSON.stringify(evidence)}), str(row.id)])
+print(json.dumps({"evaluation_id": str(row.id)}))
+`;
+  return parseJson(djangoShell(script));
+}
+
 /** Set a member's role directly (e.g. an unmapped role, to test that the console fails closed). */
 function setMembershipRole({ email, role }: { email: string; role: string }) {
   const script = `
@@ -591,6 +620,9 @@ export default defineConfig({
         },
         "db:seedQualityReview"(args: { organisationId: string; interactionId: string; score?: number; rubric?: string }) {
           return seedQualityReview(args);
+        },
+        "db:seedGradedReview"(args: { organisationId: string; interactionId: string }) {
+          return seedGradedReview(args);
         },
         "db:seedNotification"(args: { organisationId: string; email: string; title: string; count?: number }) {
           return seedNotification(args);

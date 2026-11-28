@@ -2,9 +2,10 @@
 
 import { personaAllows } from "@/lib/persona";
 import { ReplayTimeline } from "@/components/replay/replay-timeline";
+import { AgentResponse, QualityScorecard, ReviewerNotes } from "@/components/quality/quality-review-panel";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { StatusBadge } from "@/components/console/list-shell";
 import { PageHeader } from "@/components/page-header";
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
 import { formatDateTime, formatDuration, humanize } from "@/lib/format";
 import { CHANNEL_LABEL } from "@/lib/interactions";
+import { isScored, type Evaluation } from "@/lib/qa";
 import { useInterventionStore } from "@/stores/intervention";
 import { useSessionStore } from "@/stores/session";
 
@@ -70,6 +72,8 @@ export default function InteractionPage() {
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [transcripts, setTranscripts] = useState<Transcript[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [playbackUrl, setPlaybackUrl] = useState<string>("");
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentId, setAgentId] = useState("");
@@ -80,9 +84,10 @@ export default function InteractionPage() {
   const persona = useSessionStore((state) => state.principal?.persona ?? "unrecognised");
   // Saving a conversation as a test is a builder action (voice agents), not something agents can do.
   const canBuild = personaAllows(persona, "/app/designer/voice-agents");
+  const canReview = personaAllows(persona, "/app/supervisor/qa-studio");
 
   const loadArtifacts = useCallback(async () => {
-    const [row, toolRows, recordingRows, transcriptRows, agentRows, summaryRow] =
+    const [row, toolRows, recordingRows, transcriptRows, agentRows, summaryRow, qualityRows] =
       await Promise.all([
         tenantApi<Interaction>(`/interactions/${params.id}`),
         tenantPage<ToolCardItem>(`/interactions/${params.id}/tools`).catch(() => []),
@@ -91,12 +96,15 @@ export default function InteractionPage() {
         // Only builders may list voice agents; an agent's 403 here must not hide the conversation.
         tenantPage<Agent>("/voice-agents").catch(() => [] as Agent[]),
         tenantApi<Summary>(`/interactions/${params.id}/summary`).catch(() => null),
+        // Agents get their own evaluations only; others' 404/empty must not hide the page.
+        tenantPage<Evaluation>(`/interactions/quality?interaction_id=${params.id}`).catch(() => [] as Evaluation[]),
       ]);
     setInteraction(row);
     setTools(toolRows);
     setRecordings(recordingRows);
     setTranscripts(transcriptRows);
     setSummary(summaryRow);
+    setEvaluation(qualityRows[0] ?? null);
     setAgents(agentRows);
     if (agentRows[0]) setAgentId((current) => current || agentRows[0].id);
   }, [params.id]);
@@ -247,6 +255,40 @@ export default function InteractionPage() {
 
       {interaction ? <ReplayTimeline interactionId={interaction.id} /> : null}
 
+      {evaluation ? (
+        <section className="space-y-4 rounded-lg border p-4" data-cy="conversation-quality">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-medium">Quality review</h2>
+            <span className="text-sm tabular-nums">
+              {isScored(evaluation) ? `${evaluation.total_score}/100` : <span className="text-muted-foreground">Not scored yet</span>}
+            </span>
+          </div>
+          <QualityScorecard
+            evaluation={evaluation}
+            onSeek={
+              playbackUrl
+                ? (ms) => {
+                    const audio = audioRef.current;
+                    if (!audio) return;
+                    audio.currentTime = ms / 1000;
+                    void audio.play().catch(() => undefined);
+                  }
+                : undefined
+            }
+          />
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <h3 className="text-muted-foreground text-xs uppercase">Reviewer notes</h3>
+              <ReviewerNotes evaluation={evaluation} canReview={canReview} onChange={setEvaluation} />
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-muted-foreground text-xs uppercase">Agent response</h3>
+              <AgentResponse evaluation={evaluation} onChange={setEvaluation} />
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       <section className="space-y-2 rounded-lg border p-4">
         <h2 className="text-sm font-medium">Post-call summary</h2>
         {summary && (summary.executive_summary || summary.summary) ? (
@@ -324,7 +366,7 @@ export default function InteractionPage() {
               </Button>
             </div>
             {playbackUrl ? (
-              <audio className="w-full" controls src={playbackUrl} preload="metadata" />
+              <audio ref={audioRef} className="w-full" controls src={playbackUrl} preload="metadata" />
             ) : null}
           </div>
         ))}

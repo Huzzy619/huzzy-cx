@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { tenantPage } from "@/lib/api";
 import { humanize, timeAgo } from "@/lib/format";
 import { CHANNEL_LABEL } from "@/lib/interactions";
-import { rubricLabel, scoreTone, type Evaluation } from "@/lib/qa";
+import { isScored, rubricLabel, scoreTone, type Evaluation } from "@/lib/qa";
 
 export default function QaStudioPage() {
   const [rows, setRows] = useState<Evaluation[]>([]);
@@ -22,10 +22,15 @@ export default function QaStudioPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Lowest scores first: that's where a reviewer should look.
-  const sorted = useMemo(() => [...rows].sort((a, b) => a.total_score - b.total_score), [rows]);
-  const average = rows.length ? Math.round(rows.reduce((sum, r) => sum + r.total_score, 0) / rows.length) : null;
-  const flagged = rows.filter((r) => r.total_score < 70).length;
+  // Only final grades count (INS-40a/INS-59); unscored rows sort last and never show a number.
+  const scored = useMemo(() => rows.filter(isScored), [rows]);
+  const sorted = useMemo(
+    () =>
+      [...rows].sort((a, b) => (isScored(a) ? a.total_score : Infinity) - (isScored(b) ? b.total_score : Infinity)),
+    [rows],
+  );
+  const average = scored.length ? Math.round(scored.reduce((sum, r) => sum + r.total_score, 0) / scored.length) : null;
+  const flagged = scored.filter((r) => r.total_score < 70).length;
 
   return (
     <main className="space-y-6">
@@ -38,7 +43,7 @@ export default function QaStudioPage() {
         <div className="grid gap-3 sm:grid-cols-3">
           {[
             ["Average score", average != null ? String(average) : "—"],
-            ["Scored conversations", String(rows.length)],
+            ["Scored conversations", String(scored.length)],
             ["Need review (<70)", String(flagged)],
           ].map(([label, value]) => (
             <div key={label} className="rounded-xl border bg-card p-4">
@@ -55,7 +60,7 @@ export default function QaStudioPage() {
         rowHref={(row) => `/app/supervisor/qa-studio/${row.id}`}
         searchPlaceholder="Search by customer or channel…"
         emptyTitle="No quality reviews yet"
-        emptyDescription="Automatic grading isn’t available yet, so calls and chats aren’t scored. Reviews appear here once they are recorded."
+        emptyDescription="Every finished call and chat is graded automatically against the service rubric. Reviews appear here once the first conversation is scored."
         columns={[
           {
             key: "customer",
@@ -74,15 +79,26 @@ export default function QaStudioPage() {
           {
             key: "score",
             header: "Score",
-            cell: (row) => (
-              <span className="inline-flex items-center gap-2">
-                <span className="text-base font-semibold tabular-nums">{row.total_score}</span>
-                <Badge variant="outline" className={scoreTone(row.total_score).className}>{scoreTone(row.total_score).label}</Badge>
-              </span>
-            ),
+            cell: (row) =>
+              isScored(row) ? (
+                <span className="inline-flex items-center gap-2">
+                  <span className="text-base font-semibold tabular-nums">{row.total_score}</span>
+                  <Badge variant="outline" className={scoreTone(row.total_score).className}>{scoreTone(row.total_score).label}</Badge>
+                </span>
+              ) : (
+                <span className="text-muted-foreground" title={row.status === "failed" ? "Grading failed; it will be retried" : undefined}>
+                  — <span className="text-xs">Not scored yet</span>
+                </span>
+              ),
           },
           { key: "rubric", header: "Rubric", cell: (row) => rubricLabel(row.rubric_key) },
           { key: "status", header: "Review", cell: (row) => <StatusBadge status={row.status} /> },
+          {
+            key: "agent",
+            header: "Agent response",
+            cell: (row) =>
+              row.agent_ack && row.agent_ack !== "none" ? <StatusBadge status={row.agent_ack} /> : <span className="text-muted-foreground">—</span>,
+          },
         ]}
       />
     </main>

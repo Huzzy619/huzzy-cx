@@ -240,6 +240,8 @@ const STATUS_TONE: Record<string, string> = {
   active: "border-verified/30 bg-verified-bg text-verified",
   final: "border-verified/30 bg-verified-bg text-verified",
   approved: "border-verified/30 bg-verified-bg text-verified",
+  acknowledged: "border-verified/30 bg-verified-bg text-verified",
+  disputed: "border-degraded/40 bg-degraded-bg text-degraded",
   in_progress: "border-info/30 bg-info-bg text-info",
   executing: "border-info/30 bg-info-bg text-info",
   pending_approval: "border-degraded/40 bg-degraded-bg text-degraded",

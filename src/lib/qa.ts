@@ -1,15 +1,46 @@
+export type Evidence = {
+  dimension: string;
+  turn?: number;
+  start_ms: number | null;
+  end_ms: number | null;
+  note: string;
+};
+
+export type ReviewerNote = {
+  author_user_id: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+};
+
 export type Evaluation = {
   id: string;
   interaction_id: string;
   rubric_key: string;
-  total_score: number;
+  /** null until the conversation has a final grade (INS-40a). */
+  total_score: number | null;
   score_breakdown?: Record<string, number>;
   status: string;
   created_at?: string;
+  graded_at?: string | null;
   channel?: string;
   customer_name?: string;
   interaction_started_at?: string | null;
+  evidence?: Evidence[];
+  failure_reason?: string;
+  reviewer_notes?: ReviewerNote[];
+  agent_ack?: "none" | "acknowledged" | "disputed";
+  dispute_note?: string;
+  acked_at?: string | null;
+  can_acknowledge?: boolean;
 };
+
+/** Only final grades carry a score; everything else shows "Not scored yet". */
+export function isScored(row: Evaluation): row is Evaluation & { total_score: number } {
+  return row.status === "final" && typeof row.total_score === "number";
+}
+
+export const DIMENSION_MAX = 20;
 
 export function scoreTone(score: number) {
   if (score >= 85) return { label: "Strong", className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30" };

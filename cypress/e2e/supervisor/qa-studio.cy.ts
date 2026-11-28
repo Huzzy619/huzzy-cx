@@ -22,12 +22,12 @@ describe("Quality reviews", () => {
     });
   });
 
-  it("with no reviews it says calls aren't graded automatically", () => {
+  it("with no reviews it says every conversation is graded automatically", () => {
     cy.loginSession("owner");
     // The shared workspace has reviews from the test above, so empty the response.
     cy.intercept("GET", "**/interactions/quality*", { items: [], meta: { page: 1, page_size: 100, total: 0 } });
     cy.visitApp("/app/supervisor/qa-studio");
-    cy.contains(/Automatic grading isn.t available yet/i, { timeout: 20000 }).should("be.visible");
+    cy.contains(/graded automatically against the service rubric/i, { timeout: 20000 }).should("be.visible");
     cy.contains("Average score").should("not.exist");
   });
 });
