@@ -75,10 +75,13 @@ export type InvitationPreview = {
 
 export class ApiError extends Error {
   status: number;
+  /** The parsed error body, for routes that explain themselves (e.g. a 409 publish gate). */
+  body: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body: unknown = null) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -228,7 +231,7 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
     } catch {
       body = null;
     }
-    throw new ApiError(response.status, errorMessage(body, "Request failed."));
+    throw new ApiError(response.status, errorMessage(body, "Request failed."), body);
   }
 
   if (response.status === 204) return undefined as T;

@@ -1,31 +1,31 @@
 "use client";
 
-import { formatTime, humanize } from "@/lib/format";
-import dynamic from "next/dynamic";
+import { AlertTriangle } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Check, Circle } from "lucide-react";
-
-import { ActionDialog, Toast } from "@/components/action-dialog";
+import { Toast } from "@/components/action-dialog";
+import { SaveState } from "@/components/console/save-state";
 import { PageHeader } from "@/components/page-header";
+import { configFromApi, configToApi, DEFAULT_FORM_STATE, type VoiceAgentConfigFormState } from "@/components/studio/config-model";
+import { PerformanceView } from "@/components/studio/performance-view";
+import { PublishDialog, type Checklist } from "@/components/studio/publish-dialog";
+import { AdvancedSection } from "@/components/studio/sections/advanced";
+import { CoreSection } from "@/components/studio/sections/core";
+import { RecordingSection } from "@/components/studio/sections/recording";
+import { useStudioData } from "@/components/studio/sections/shared";
+import { SpeechSection } from "@/components/studio/sections/speech";
+import { SubAgentsSection } from "@/components/studio/sections/sub-agents";
+import { ToolsSection } from "@/components/studio/sections/tools";
+import { StudioRail, type SectionState, type StudioSection } from "@/components/studio/studio-rail";
+import { TryItPanel } from "@/components/studio/try-it-panel";
+import { useAutosave } from "@/components/studio/use-autosave";
+import { VersionsView } from "@/components/studio/versions-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  configFromApi,
-  configToApi,
-  DEFAULT_FORM_STATE,
-  VoiceAgentConfigForm,
-  type VoiceAgentConfigFormState,
-} from "@/components/voice-agent-config-form";
 import { ApiError, tenantApi } from "@/lib/api";
-
-const VoiceAgentSession = dynamic(
-  () => import("@/components/voice-agent-session").then((mod) => mod.VoiceAgentSession),
-  { ssr: false },
-);
+import { humanize } from "@/lib/format";
+import { gateReasons, type GateReason, type LintItem, type StudioState } from "@/lib/studio";
 
 type Agent = {
   id: string;
@@ -36,109 +36,117 @@ type Agent = {
   latest_version_id?: string | null;
   latest_config?: Record<string, unknown> | null;
 };
-type Version = { id: string; version: number; config?: Record<string, unknown> };
-type StartSession = {
-  token: string;
-  room_name: string;
-  livekit_url: string;
-  voice_agent_version_id: string;
-  provider_call_id: string;
-};
-type Checklist = {
-  ready: boolean;
-  required: { key: string; ok: boolean; label: string }[];
-  warnings: { key: string; ok: boolean; label: string }[];
-};
-export default function VoiceAgentDetailPage() {
+
+function draftBadge(state: StudioState | null) {
+  if (!state) return null;
+  if (!state.live) return state.draft ? "Draft · not published yet" : "Not saved yet";
+  if (!state.draft || state.changes_ahead === 0) return `Live · v${state.live.version}`;
+  const n = state.changes_ahead;
+  return `Draft · ${n} change${n === 1 ? "" : "s"} ahead of v${state.live.version}`;
+}
+
+function LintList({ items }: { items: LintItem[] }) {
+  if (!items.length) return null;
+  return (
+    <ul data-cy="studio-lint" aria-label="Lint warnings" className="border-degraded/40 bg-degraded-bg space-y-1 rounded-lg border p-3 text-sm">
+      {items.map((item) => (
+        <li key={item.key} data-cy="lint-item" data-key={item.key} className="text-degraded flex items-start gap-2">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
+          <span>{item.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Agent Studio (S30 · SPACE-60, STUDIO-10–14, 40–42, 50): section rail, one section at a time, and a
+ * persistent Try it panel. The draft autosaves (INT-43); the top bar shows how far it is ahead of live.
+ */
+export default function VoiceAgentStudioPage() {
   const params = useParams<{ id: string }>();
-  const [tab, setTab] = useState<"configure" | "simulation">("configure");
-  const [simMode, setSimMode] = useState<"voice" | "chat">("voice");
+  const agentId = params.id;
   const [agent, setAgent] = useState<Agent | null>(null);
   const [form, setForm] = useState<VoiceAgentConfigFormState>(DEFAULT_FORM_STATE);
-  const [draftVersionId, setDraftVersionId] = useState<string | null>(null);
-  const [savedConfig, setSavedConfig] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [initial, setInitial] = useState<{ serialized: string | null; state: StudioState | null }>({ serialized: null, state: null });
+  const [loadError, setLoadError] = useState("");
+  const [section, setSection] = useState<StudioSection>("core");
   const [toast, setToast] = useState("");
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [savingDraft, setSavingDraft] = useState(false);
-  const [confirmPublish, setConfirmPublish] = useState(false);
-  const [session, setSession] = useState<StartSession | null>(null);
-  const [debug, setDebug] = useState<string[]>([]);
+  const [refineInstruction, setRefineInstruction] = useState("");
   const [checklist, setChecklist] = useState<Checklist | null>(null);
   const [checklistLoading, setChecklistLoading] = useState(true);
   const [checklistError, setChecklistError] = useState("");
   const [checklistRetry, setChecklistRetry] = useState(0);
-  const [chatThread, setChatThread] = useState<string | null>(null);
-  const [chatInput, setChatInput] = useState("");
-  const [chatPending, setChatPending] = useState("");
-  const [chatMessages, setChatMessages] = useState<{ role: string; content: string }[]>([]);
-  const [refineInstruction, setRefineInstruction] = useState("");
+  const [lint, setLint] = useState<LintItem[]>([]);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [serverReasons, setServerReasons] = useState<GateReason[]>([]);
+  const [suiteVersion, setSuiteVersion] = useState(0);
 
   const apiConfig = useMemo(() => configToApi(form), [form]);
-  const agentMode = form.mode;
-  const showVoice = agentMode === "voice" || agentMode === "both";
-  const showChat = agentMode === "text" || agentMode === "both";
+  const data = useStudioData(agent?.contact_centre_id);
+  const autosave = useAutosave({ agentId, config: apiConfig, initial, enabled: Boolean(agent) });
+  const studio = autosave.state;
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     // A superseded load must not overwrite edits made after a newer one.
-    let cancelled = false;
-    tenantApi<Agent>(`/voice-agents/${params.id}`)
-      .then((row) => {
-        if (cancelled) return;
-        setAgent(row);
-        const loadedForm = configFromApi(row.latest_config);
-        setForm(loadedForm);
-        setSavedConfig(
-          row.latest_config ? JSON.stringify(configToApi(loadedForm)) : null,
-        );
-        setDraftVersionId(row.latest_version_id ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setError("Could not load this voice agent.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [params.id]);
+    const [row, state] = await Promise.all([
+      tenantApi<Agent>(`/voice-agents/${agentId}`),
+      tenantApi<StudioState>(`/voice-agents/${agentId}/draft`),
+    ]);
+    return { row, state };
+  }, [agentId]);
 
   useEffect(() => {
     let cancelled = false;
-    if (!agent) {
-      setChecklist(null);
-      setChecklistLoading(false);
-      return () => {
-        cancelled = true;
-      };
-    }
-    setChecklist(null);
-    setChecklistError("");
-    setChecklistLoading(true);
-    tenantApi<Checklist>(`/voice-agents/${params.id}/publish-checklist`, {
-      method: "POST",
-      body: JSON.stringify({ config: apiConfig }),
-    })
-      .then((result) => {
-        if (!cancelled) setChecklist(result);
+    load()
+      .then(({ row, state }) => {
+        if (cancelled) return;
+        const loadedForm = configFromApi(row.latest_config);
+        setAgent(row);
+        setForm(loadedForm);
+        setInitial({ serialized: row.latest_config ? JSON.stringify(configToApi(loadedForm)) : null, state });
       })
-      .catch((caught) => {
-        if (!cancelled) {
-          setChecklistError(
-            caught instanceof ApiError
-              ? caught.message
-              : "Could not check the publish requirements.",
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setChecklistLoading(false);
-      });
+      .catch(() => !cancelled && setLoadError("Could not load this voice agent."));
     return () => {
       cancelled = true;
     };
-  }, [apiConfig, agent, params.id, checklistRetry]);
+  }, [load]);
 
-  function pushDebug(line: string) {
-    setDebug((rows) => [`${formatTime(new Date())} · ${line}`, ...rows].slice(0, 20));
+  // Publish checklist and lint follow the form (debounced).
+  useEffect(() => {
+    if (!agent) return;
+    let cancelled = false;
+    setChecklistLoading(true);
+    setChecklistError("");
+    const timer = window.setTimeout(() => {
+      tenantApi<Checklist>(`/voice-agents/${agentId}/publish-checklist`, { method: "POST", body: JSON.stringify({ config: apiConfig }) })
+        .then((result) => !cancelled && setChecklist(result))
+        .catch((caught) => !cancelled && setChecklistError(caught instanceof ApiError ? caught.message : "Could not check the publish requirements."))
+        .finally(() => !cancelled && setChecklistLoading(false));
+      tenantApi<{ items: LintItem[] }>(`/voice-agents/${agentId}/lint`, { method: "POST", body: JSON.stringify({ config: apiConfig }) })
+        .then((result) => !cancelled && setLint(result.items))
+        .catch(() => undefined);
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [apiConfig, agent, agentId, checklistRetry, suiteVersion]);
+
+  const ensureDraft = useCallback(async () => {
+    const state = await autosave.flush();
+    if (!state) {
+      setError(autosave.message || "Save the draft before testing.");
+      return null;
+    }
+    return state.draft?.id ?? state.live?.id ?? null;
+  }, [autosave]);
+
+  async function saveNow() {
+    const state = await autosave.flush();
+    if (state) setToast(state.draft ? `Draft v${state.draft.version} saved.` : "Saved — no changes from live.");
   }
 
   async function improvePrompt() {
@@ -146,18 +154,12 @@ export default function VoiceAgentDetailPage() {
     setBusy(true);
     setError("");
     try {
-      const result = await tenantApi<{ system_prompt: string; message: string }>(
-        `/voice-agents/${params.id}/refine-prompt`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            current_prompt: form.system_prompt,
-            instruction: refineInstruction,
-          }),
-        },
-      );
+      const result = await tenantApi<{ system_prompt: string; message: string }>(`/voice-agents/${agentId}/refine-prompt`, {
+        method: "POST",
+        body: JSON.stringify({ current_prompt: form.system_prompt, instruction: refineInstruction }),
+      });
       setForm((prev) => ({ ...prev, system_prompt: result.system_prompt }));
-      setToast(result.message || "Prompt suggestion applied to the draft editor.");
+      setToast(result.message || "Prompt suggestion applied to the draft.");
       setRefineInstruction("");
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not refine prompt.");
@@ -166,449 +168,172 @@ export default function VoiceAgentDetailPage() {
     }
   }
 
-  async function exportScenarios() {
-    setBusy(true);
-    try {
-      const result = await tenantApi<{ yaml: string }>(
-        `/voice-agents/${params.id}/scenarios/export`,
-      );
-      const blob = new Blob([result.yaml], { type: "application/x-yaml" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "scenarios.yaml";
-      anchor.click();
-      URL.revokeObjectURL(url);
-      setToast("Downloaded scenarios.yaml. Run it with lk agent simulate.");
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Export failed.");
-    } finally {
-      setBusy(false);
-    }
+  async function openPublish() {
+    setServerReasons([]);
+    await autosave.flush();
+    setPublishOpen(true);
   }
 
-  async function persistDraft(): Promise<Version | null> {
-    setError("");
-    try {
-      const version = await tenantApi<Version>(`/voice-agents/${params.id}/versions`, {
-        method: "POST",
-        body: JSON.stringify({ config: apiConfig }),
-      });
-      setDraftVersionId(version.id);
-      setSavedConfig(JSON.stringify(apiConfig));
-      setToast(`Draft version ${version.version} saved.`);
-      pushDebug(`Saved draft version ${version.version} (${version.id})`);
-      return version;
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not save this version.");
-      return null;
-    }
-  }
-
-  async function saveDraft(): Promise<string | null> {
-    if (savingDraft) return null;
-    setSavingDraft(true);
-    try {
-      return (await persistDraft())?.id ?? null;
-    } finally {
-      setSavingDraft(false);
-    }
-  }
-
-  async function publish() {
-    if (checklistLoading || !checklist) {
-      setError("Publish requirements must be verified before publishing.");
-      return;
-    }
-    if (!checklist.ready) {
-      setError("Finish the publish checklist before publishing.");
-      return;
-    }
+  async function publish(acknowledgement: string) {
     setBusy(true);
     setError("");
     try {
-      const versionId =
-        draftVersionId && savedConfig === JSON.stringify(apiConfig)
-          ? draftVersionId
-          : await saveDraft();
-      if (!versionId) return;
-      await tenantApi(`/voice-agents/${params.id}/publish?version_id=${versionId}`, {
-        method: "POST",
-      });
-      setAgent(await tenantApi<Agent>(`/voice-agents/${params.id}`));
+      const state = await autosave.flush();
+      const versionId = state?.draft?.id;
+      if (!versionId) {
+        setError(state ? "There are no unpublished changes." : autosave.message || "Could not save the draft.");
+        return;
+      }
+      await tenantApi(`/voice-agents/${agentId}/publish?version_id=${versionId}&acknowledgement=${encodeURIComponent(acknowledgement)}`, { method: "POST" });
+      const { row, state: next } = await load();
+      setAgent(row);
+      autosave.setState(next);
       setToast("Version published.");
-      pushDebug(`Published version ${versionId}`);
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not publish this version.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function startTestCall() {
-    setBusy(true);
-    setError("");
-    try {
-      let versionId = draftVersionId;
-      if (!versionId) {
-        versionId = await saveDraft();
-        if (!versionId) return;
+      const reasons = caught instanceof ApiError ? gateReasons(caught.body) : [];
+      if (reasons.length) {
+        setServerReasons(reasons);
+        setPublishOpen(true);
+      } else {
+        setError(caught instanceof ApiError ? caught.message : "Could not publish this version.");
       }
-      pushDebug("Starting included Kora test call…");
-      const result = await tenantApi<StartSession>(
-        `/voice-agents/${params.id}/start-session`,
-        {
-          method: "POST",
-          body: JSON.stringify({ version_id: versionId }),
-        },
-      );
-      setSession(result);
-      pushDebug(`Joined room ${result.room_name} (0 credits)`);
-      setToast("Test call started. Allow the microphone when prompted.");
-    } catch (caught) {
-      const message =
-        caught instanceof ApiError ? caught.message : "Could not start the test call.";
-      setError(message);
-      pushDebug(`Error: ${message}`);
     } finally {
       setBusy(false);
     }
   }
 
-  async function endTestCall() {
-    const current = session;
-    setSession(null);
-    pushDebug("Test call ended");
-    if (!current?.provider_call_id) return;
-    try {
-      await tenantApi(`/voice-agents/${params.id}/end-session`, {
-        method: "POST",
-        body: JSON.stringify({
-          provider_call_id: current.provider_call_id,
-          reason: "designer_ended",
-        }),
-      });
-    } catch {
-      // Worker may already have closed the room.
-    }
+  async function afterRollback() {
+    const { row, state } = await load();
+    setAgent(row);
+    autosave.setState(state);
+    setSuiteVersion((value) => value + 1);
   }
 
-  async function sendChat() {
-    if (!chatInput.trim()) return;
-    setBusy(true);
-    setError("");
-    const sent = chatInput.trim();
-    setChatPending(sent);
-    setChatInput("");
-    try {
-      let versionId = draftVersionId;
-      if (!versionId) {
-        versionId = await saveDraft();
-        if (!versionId) return;
-      }
-      const result = await tenantApi<{
-        thread_id: string;
-        reply: string;
-        messages: { role: string; content: string }[];
-      }>(`/voice-agents/${params.id}/test-chat`, {
-        method: "POST",
-        body: JSON.stringify({
-          message: sent,
-          thread_id: chatThread,
-          version_id: versionId,
-        }),
-      });
-      setChatThread(result.thread_id);
-      setChatMessages(result.messages);
-      pushDebug("Chat turn answered by the model");
-    } catch (caught) {
-      setChatInput(sent);
-      setError(caught instanceof ApiError ? caught.message : "Chat test failed.");
-    } finally {
-      setChatPending("");
-      setBusy(false);
-    }
-  }
+  const patch = (partial: Partial<VoiceAgentConfigFormState>) => setForm((prev) => ({ ...prev, ...partial }));
+  const common = { value: form, patch, data };
+  const coreLint = lint.filter((item) => item.section === "core");
+  const toolsLint = lint.filter((item) => item.section === "tools");
+  const missing = new Set(checklist?.required.filter((item) => !item.ok).map((item) => item.key) ?? []);
+  const states: Partial<Record<StudioSection, SectionState>> = {
+    core: missing.has("greeting") || missing.has("system_prompt") || missing.has("name") ? "error" : coreLint.length ? "warning" : "complete",
+    tools: missing.has("integration_tools") ? "error" : toolsLint.length ? "warning" : form.tools.length ? "complete" : "empty",
+    recording: missing.has("recording_disclosure") ? "error" : form.recording_required ? "complete" : "empty",
+    speech: "complete",
+    subagents: form.sub_agents.length ? "complete" : "empty",
+  };
+  const badge = draftBadge(studio);
+  const loaded = Boolean(agent);
 
-  const pendingRequired = checklist?.required.filter((item) => !item.ok) ?? [];
+  const content = !agent ? (
+    loadError ? null : (
+      <p role="status" data-cy="voice-agent-loading" className="text-muted-foreground text-sm">
+        Loading this agent…
+      </p>
+    )
+  ) : section === "core" ? (
+    <CoreSection
+      {...common}
+      refineInstruction={refineInstruction}
+      onRefineInstructionChange={setRefineInstruction}
+      onImprovePrompt={() => void improvePrompt()}
+      busy={busy}
+      lint={<LintList items={coreLint} />}
+    />
+  ) : section === "tools" ? (
+    <ToolsSection {...common} lint={<LintList items={toolsLint} />} />
+  ) : section === "recording" ? (
+    <RecordingSection {...common} />
+  ) : section === "speech" ? (
+    <SpeechSection {...common} />
+  ) : section === "subagents" ? (
+    <SubAgentsSection {...common} />
+  ) : section === "advanced" ? (
+    <AdvancedSection {...common} />
+  ) : section === "performance" ? (
+    <PerformanceView agentId={agentId} onScenarioCreated={() => setSuiteVersion((value) => value + 1)} />
+  ) : (
+    <VersionsView agentId={agentId} onRolledBack={() => void afterRollback()} />
+  );
 
   return (
-    <main className="space-y-6">
+    <main className="space-y-4">
       <PageHeader
         title={agent?.name ?? "Voice agent"}
         eyebrow="Build & manage"
-        description="Configure the agent, then try it with browser and chat tests in Simulation."
+        description="Edit a section and try it side by side. Changes save automatically to the draft."
         actions={
-          agent ? (
-            <div className="flex flex-col items-end gap-1">
-              <Badge variant="outline">{humanize(agent.status)}</Badge>
-              <span className="text-muted-foreground max-w-64 break-all text-right text-xs">
-                {draftVersionId ? `Version ID: ${draftVersionId}` : "No version saved yet"}
-              </span>
-            </div>
-          ) : null
-        }
-      />
-
-      {checklist && !checklist.ready ? (
-        <div className="rounded-xl border bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold">What&apos;s next before publish</p>
-              <p className="text-muted-foreground text-sm">
-                Complete the remaining checks, then save and publish from Configure.
-              </p>
-            </div>
-            {checklistError ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setChecklistRetry((current) => current + 1)}
-              >
-                Retry checklist
-              </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {agent ? <Badge variant="outline">{humanize(agent.status)}</Badge> : null}
+            {badge ? (
+              <Badge data-cy="studio-draft-badge" variant="secondary">
+                {badge}
+              </Badge>
             ) : null}
-          </div>
-          <ul className="mt-3 space-y-1.5 text-sm">
-            {checklist.required.map((item) => (
-              <li key={item.key} className="flex items-center gap-2">
-                {item.ok ? (
-                  <Check size={14} className="text-verified" />
-                ) : (
-                  <Circle size={14} className="text-critical" />
-                )}
-                <span className={item.ok ? "text-muted-foreground" : "text-foreground"}>
-                  {item.label}
-                </span>
-              </li>
-            ))}
-            {checklist.warnings.map((item) => (
-              <li key={item.key} className="text-muted-foreground flex items-center gap-2">
-                <Circle size={14} className={item.ok ? "text-muted-foreground" : "text-degraded"} />
-                {item.label}
-              </li>
-            ))}
-          </ul>
-          {pendingRequired.length ? (
-            <p className="text-muted-foreground mt-2 text-xs">
-              {pendingRequired.length} required item{pendingRequired.length === 1 ? "" : "s"} left
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-
-      {error ? <p role="alert" className="text-sm text-critical">{error}</p> : null}
-
-      <Tabs
-        value={tab}
-        onValueChange={(value) => setTab(value as "configure" | "simulation")}
-      >
-        <TabsList variant="line">
-          <TabsTrigger value="configure">Configure</TabsTrigger>
-          <TabsTrigger value="simulation">Simulation</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="configure" className="space-y-4 pt-4">
-          {/* No form until the saved settings are here: it would show defaults that
-              the load then overwrites, and saving them would replace the agent's own. */}
-          {agent ? (
-            <VoiceAgentConfigForm
-              value={form}
-              onChange={setForm}
-              contactCentreId={agent.contact_centre_id}
-              refineInstruction={refineInstruction}
-              onRefineInstructionChange={setRefineInstruction}
-              onImprovePrompt={() => void improvePrompt()}
-              busy={busy}
-            />
-          ) : error ? null : (
-            <p role="status" data-cy="voice-agent-loading" className="text-muted-foreground text-sm">
-              Loading this agent…
-            </p>
-          )}
-          {checklistLoading ? (
-            <p className="text-muted-foreground text-sm">Checking publish requirements…</p>
-          ) : null}
-          {checklistError ? (
-            <p role="alert" className="text-sm text-critical">
-              {checklistError}
-            </p>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              data-cy="voice-agent-save-draft"
-              disabled={!agent || busy || savingDraft}
-              variant="outline"
-              onClick={() => void saveDraft()}
-            >
-              {savingDraft ? "Saving…" : "Save draft"}
+            {agent ? <SaveState status={autosave.status} message={autosave.message} onRetry={autosave.status === "conflict" ? () => window.location.reload() : () => void autosave.retry()} /> : null}
+            <Button data-cy="voice-agent-save-draft" size="sm" variant="outline" disabled={!loaded || autosave.status === "saving"} onClick={() => void saveNow()}>
+              Save draft
+            </Button>
+            <Button size="sm" variant="outline" disabled={!loaded} onClick={() => setSection("versions")}>
+              Diff
             </Button>
             <Button
               data-cy="voice-agent-publish"
+              size="sm"
               variant="brand"
-              disabled={
-                !agent || busy || savingDraft || checklistLoading || !checklist || !checklist.ready
-              }
-              onClick={() => setConfirmPublish(true)}
+              disabled={!loaded || busy || checklistLoading || !checklist?.ready}
+              onClick={() => void openPublish()}
             >
-              Save and publish
+              Publish
             </Button>
           </div>
-        </TabsContent>
+        }
+      />
 
-        <TabsContent value="simulation" className="space-y-6 pt-4">
-        <div className="space-y-6">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div
-              className={
-                session && simMode === "voice"
-                  ? "space-y-3 rounded-lg border p-4 lg:col-span-2"
-                  : "space-y-3 rounded-lg border p-4"
-              }
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-medium">Kora tests</h2>
-                <Badge variant="secondary">Included</Badge>
-              </div>
-              <p className="text-muted-foreground text-sm">
-                Talk to your draft agent in the browser, or chat in text. Handoffs create Simulation
-                offers on the desk. Uses 0 credits.
-              </p>
-              <div className="flex gap-2">
-                {showVoice ? (
-                  <Button
-                    size="sm"
-                    variant={simMode === "voice" ? "default" : "outline"}
-                    onClick={() => setSimMode("voice")}
-                  >
-                    Voice
-                  </Button>
-                ) : null}
-                {showChat ? (
-                  <Button
-                    size="sm"
-                    variant={simMode === "chat" ? "default" : "outline"}
-                    onClick={() => setSimMode("chat")}
-                  >
-                    Chat
-                  </Button>
-                ) : null}
-              </div>
-              {simMode === "voice" && showVoice ? (
-                <div className="space-y-3">
-                  {!session ? (
-                    <Button disabled={!agent || busy} onClick={() => void startTestCall()}>
-                      Start test call
-                    </Button>
-                  ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-muted-foreground text-xs">Room {session.room_name}</p>
-                      <Button variant="outline" size="sm" onClick={() => void endTestCall()}>
-                        End test call
-                      </Button>
-                    </div>
-                  )}
-                  {session ? (
-                    <VoiceAgentSession
-                      url={session.livekit_url}
-                      token={session.token}
-                      onDisconnected={() => void endTestCall()}
-                    />
-                  ) : null}
-                </div>
-              ) : showChat ? (
-                <div className="space-y-3">
-                  <div className="bg-muted/30 max-h-72 min-h-32 space-y-2 overflow-y-auto rounded-lg border p-3 text-sm" aria-live="polite">
-                    {chatMessages.length === 0 && !chatPending ? (
-                      <p className="text-muted-foreground">
-                        Type as a customer would. The agent answers using your current draft, without saving or publishing.
-                      </p>
-                    ) : null}
-                    {[...chatMessages, ...(chatPending ? [{ role: "user", content: chatPending }] : [])].map((row, index) => (
-                      <div key={`${row.role}-${index}`} className={row.role === "user" ? "flex justify-end" : "flex justify-start"}>
-                        <p className={`max-w-[85%] rounded-xl px-3 py-2 ${row.role === "user" ? "bg-primary text-primary-foreground" : "bg-card border"}`}>
-                          {row.content}
-                        </p>
-                      </div>
-                    ))}
-                    {chatPending ? (
-                      <div className="flex justify-start">
-                        <p className="bg-card text-muted-foreground rounded-xl border px-3 py-2">Thinking…</p>
-                      </div>
-                    ) : null}
-                  </div>
-                  <Textarea
-                    rows={2}
-                    disabled={!agent}
-                    value={chatInput}
-                    onChange={(event) => setChatInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.shiftKey) {
-                        event.preventDefault();
-                        if (agent && !busy) void sendChat();
-                      }
-                    }}
-                    placeholder="Type a customer message… (Enter to send, Shift+Enter for a new line)"
-                  />
-                  <Button disabled={!agent || busy} onClick={() => void sendChat()}>
-                    Send
-                  </Button>
-                </div>
-              ) : (
-                <p className="text-muted-foreground text-sm">
-                  This agent mode does not enable the selected Kora test path.
-                </p>
-              )}
-            </div>
+      {loadError ? <p role="alert" className="text-critical text-sm">{loadError}</p> : null}
+      {error ? <p role="alert" className="text-critical text-sm">{error}</p> : null}
+      {checklistError ? (
+        <p role="alert" className="text-critical text-sm">
+          {checklistError}{" "}
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setChecklistRetry((value) => value + 1)}>
+            Retry checklist
+          </Button>
+        </p>
+      ) : null}
+      {checklist && !checklist.ready ? (
+        <p data-cy="studio-checklist" className="text-muted-foreground text-sm">
+          Before publishing: {checklist.required.filter((item) => !item.ok).map((item) => item.label).join(", ")}.
+        </p>
+      ) : null}
 
-            <div className="space-y-3 rounded-lg border p-4" data-cy="scenario-export">
-              <h2 className="font-medium">Graded simulations</h2>
-              <p className="text-muted-foreground text-sm">
-                Download this agent&apos;s scenarios and run them from your machine or CI with LiveKit&apos;s
-                simulator, which grades each conversation. It needs a LiveKit Cloud project.
-              </p>
-              <code className="bg-muted block rounded px-3 py-2 text-xs">
-                lk agent simulate text --scenarios scenarios.yaml --agent-name kora-voice-agent
-              </code>
-              <Button disabled={busy} variant="outline" onClick={() => void exportScenarios()}>
-                Export scenarios.yaml
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-lg border p-3">
-            <p className="mb-2 text-xs font-medium tracking-wide uppercase">Debug log</p>
-            {debug.length === 0 ? (
-              <p className="text-muted-foreground text-xs">
-                Events appear here when you start a call or send a chat message.
-              </p>
-            ) : (
-              <ul className="space-y-1 font-mono text-xs">
-                {debug.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            )}
-          </div>
+      <div data-cy="studio-workspace" className="grid gap-4 lg:grid-cols-[176px_minmax(0,1fr)_minmax(320px,380px)]">
+        <StudioRail active={section} onSelect={setSection} states={states} />
+        <section data-cy="studio-section" aria-label="Section" className="min-w-0 space-y-4">
+          {content}
+        </section>
+        <div className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start">
+          <TryItPanel
+            agentId={agentId}
+            loaded={loaded}
+            mode={form.mode}
+            ensureDraft={ensureDraft}
+            studio={studio}
+            suiteVersion={suiteVersion}
+            onScenarioCreated={() => setSuiteVersion((value) => value + 1)}
+          />
         </div>
-        </TabsContent>
-      </Tabs>
+      </div>
 
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
-      <ActionDialog
-        open={confirmPublish}
-        title={`Publish ${agent?.name ?? "this voice agent"}?`}
-        description={
-          draftVersionId && savedConfig === JSON.stringify(apiConfig)
-            ? "This will publish the saved voice-agent version."
-            : "This will save the current configuration as a new version and publish it."
-        }
-        consequence="New sessions will use this version. Sessions already in progress keep the version they started with."
-        confirmLabel="Confirm publish"
-        onConfirm={() => void publish()}
-        onClose={() => setConfirmPublish(false)}
-        confirmDisabled={busy || savingDraft || checklistLoading || !checklist?.ready}
+      <PublishDialog
+        open={publishOpen}
+        agentId={agentId}
+        agentName={agent?.name ?? "this voice agent"}
+        checklist={checklist}
+        checklistLoading={checklistLoading}
+        busy={busy}
+        serverReasons={serverReasons}
+        onConfirm={(ack) => void publish(ack)}
+        onClose={() => setPublishOpen(false)}
       />
     </main>
   );

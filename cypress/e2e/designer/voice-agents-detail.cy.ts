@@ -15,9 +15,10 @@ describe("Voice agent detail", () => {
           body: { contact_centre_id: centreId, name: `Detail ${Date.now()}` },
         }).then((created) => {
           cy.visitApp(`/app/designer/voice-agents/${created.body.id}`);
-          cy.contains("button", /Configure/i).click({ force: true });
-          cy.get('[data-cy="voice-agent-save-draft"]').click();
-          cy.contains(/Draft version|saved/i, { timeout: 20000 }).should("exist");
+          // S30: sections and Try it are panels on one page; the draft also autosaves.
+          cy.get('[data-cy="studio-rail-core"]').click();
+          cy.get('[data-cy="voice-agent-save-draft"]').should("be.enabled").click();
+          cy.contains(/Draft v\d+ saved|saved/i, { timeout: 20000 }).should("exist");
           cy.get('[data-cy="voice-agent-publish"]', { timeout: 20000 }).should("not.be.disabled");
           cy.get('[data-cy="voice-agent-publish"]').click();
           // Confirm inside the dialog (the toolbar's own Publish button also matches /Publish/).
@@ -33,8 +34,7 @@ describe("Voice agent detail", () => {
     cy.loginSession("owner").then((session) => {
       cy.createPublishedVoiceAgent(session).then((agent) => {
         cy.visitApp(`/app/designer/voice-agents/${agent.id}`);
-        cy.contains("button", /^Simulation$/i).click();
-        cy.contains("button", /^Chat$/i).click();
+        cy.get('[data-cy="try-it-chat"]').click();
         // Typing only works once the agent has loaded; before that the box is disabled, not silently ignored.
         cy.get('textarea[placeholder*="customer message" i]').should("be.visible").and("be.enabled").type(`${message}{enter}`);
       });
@@ -72,8 +72,7 @@ describe("Voice agent detail", () => {
           });
         }).as("loadAgent");
         cy.visitApp(`/app/designer/voice-agents/${agent.id}`);
-        cy.contains("button", /^Simulation$/i).click();
-        cy.contains("button", /^Chat$/i).click();
+        cy.get('[data-cy="try-it-chat"]').click();
         cy.get('textarea[placeholder*="customer message" i]').should("be.disabled");
         cy.wait("@loadAgent");
         cy.get('textarea[placeholder*="customer message" i]').should("be.enabled");
@@ -85,15 +84,16 @@ describe("Voice agent detail", () => {
     cy.loginSession("owner").then((session) => {
       cy.createPublishedVoiceAgent(session, `Recorder ${Date.now()}`).then((agent) => {
         cy.visitApp(`/app/designer/voice-agents/${agent.id}`);
-        cy.contains("button", /Configure/i).click({ force: true });
+        cy.get('[data-cy="studio-rail-recording"]').click();
         cy.get('[data-cy="recording-state"]').scrollIntoView().should("contain", "Calls are not recorded.");
         cy.get("#recording_required").click();
         cy.get('[data-cy="recording-state"]').should("contain", "Calls are recorded.");
 
-        cy.contains("button", /^Simulation$/i).click();
+        cy.get('[data-cy="try-it-suite"]').click();
         cy.get('[data-cy="scenario-export"]').should("contain", "lk agent simulate");
         cy.contains(/Cloud graded|credits \/ text run/i).should("not.exist");
         cy.intercept("GET", "**/scenarios/export").as("export");
+        cy.get('[data-cy="scenario-export"] summary').click();
         cy.get('[data-cy="scenario-export"]').contains("button", /Export scenarios.yaml/i).click();
         cy.wait("@export").its("response.body.yaml").should("match", /^id: SCNG_/);
       });
@@ -114,6 +114,7 @@ describe("Voice agent detail", () => {
         cy.get('[data-cy="voice-agent-loading"]').should("be.visible");
         cy.get("#recording_required").should("not.exist");
         cy.get('[data-cy="voice-agent-save-draft"]').should("be.disabled");
+        cy.get('[data-cy="studio-rail-recording"]').click();
 
         // The first control that can be touched keeps what the user did to it.
         cy.get("#recording_required", { timeout: 20000 }).click();

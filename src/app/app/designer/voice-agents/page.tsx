@@ -25,8 +25,35 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ApiError, tenantApi, tenantPage } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 
-type Agent = { id: string; name: string; status: string };
+type Agent = {
+  id: string;
+  name: string;
+  status: string;
+  // STUDIO-01 columns, merged from /suite/agents and /analytics/agents (7 days).
+  live_version?: number | null;
+  has_draft?: boolean;
+  changes_ahead?: number | null;
+  channels?: number;
+  suite_status?: string;
+  last_edited_at?: string | null;
+  conversations?: number | null;
+  ai_resolved_rate?: number | null;
+  escalated_rate?: number | null;
+};
+type Overview = Omit<Agent, "name" | "status"> & { id: string };
+type Fleet = { agent_id: string; conversations: number; ai_resolved_rate: number | null; escalated_rate: number | null };
+
+const SUITE_LABEL: Record<string, string> = {
+  pass: "Passing",
+  fail: "Failing",
+  pass_stale: "Passed (draft changed)",
+  fail_stale: "Failed (draft changed)",
+  never_run: "Never run",
+};
+
+const pct = (value: number | null | undefined) => (value === null || value === undefined ? "—" : `${value}%`);
 type Centre = { id: string; name: string };
 
 export default function VoiceAgentsPage() {
@@ -40,13 +67,38 @@ export default function VoiceAgentsPage() {
   const [createError, setCreateError] = useState("");
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [partial, setPartial] = useState("");
 
   const load = useCallback(async () => {
     const [agents, centreRows] = await Promise.all([
       tenantPage<Agent>("/voice-agents"),
       tenantPage<Centre>("/contact-centres"),
     ]);
-    setRows(agents);
+    const since = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+    const [overview, fleet] = await Promise.allSettled([
+      tenantApi<Overview[]>("/suite/agents"),
+      tenantApi<{ items: Fleet[] }>(`/analytics/agents?from=${encodeURIComponent(since)}`),
+    ]);
+    const byId = new Map(overview.status === "fulfilled" ? overview.value.map((row) => [row.id, row]) : []);
+    const stats = new Map(fleet.status === "fulfilled" ? fleet.value.items.map((row) => [row.agent_id, row]) : []);
+    setPartial(
+      overview.status === "rejected" || fleet.status === "rejected"
+        ? "Some columns couldn’t load (draft, suite or 7-day figures)."
+        : "",
+    );
+    setRows(
+      agents.map((agent) => {
+        const extra = byId.get(agent.id);
+        const fig = stats.get(agent.id);
+        return {
+          ...agent,
+          ...(extra ?? {}),
+          conversations: fleet.status === "fulfilled" ? (fig?.conversations ?? 0) : null,
+          ai_resolved_rate: fig?.ai_resolved_rate ?? null,
+          escalated_rate: fig?.escalated_rate ?? null,
+        };
+      }),
+    );
     setCentres(centreRows);
     setCentreId((current) => current || centreRows[0]?.id || "");
     setError("");
@@ -92,6 +144,7 @@ export default function VoiceAgentsPage() {
         }
       />
 
+      {partial ? <p className="text-degraded text-sm">{partial}</p> : null}
       <ListShell
         rows={rows}
         loading={loading}
@@ -123,6 +176,41 @@ export default function VoiceAgentsPage() {
             header: "Status",
             searchValue: (row) => row.status,
             cell: (row) => <StatusBadge status={row.status} />,
+          },
+          {
+            key: "live",
+            header: "Live version",
+            cell: (row) => (row.live_version ? `v${row.live_version}` : "—"),
+          },
+          {
+            key: "draft",
+            header: "Draft",
+            cell: (row) =>
+              row.has_draft === undefined
+                ? "—"
+                : !row.has_draft
+                  ? "No draft"
+                  : row.changes_ahead === null || row.changes_ahead === undefined
+                    ? "Not published yet"
+                    : `${row.changes_ahead} change${row.changes_ahead === 1 ? "" : "s"} ahead`,
+          },
+          { key: "channels", header: "Numbers", cell: (row) => (row.channels === undefined ? "—" : String(row.channels)) },
+          {
+            key: "conversations",
+            header: "Conversations (7d)",
+            cell: (row) => (row.conversations === null || row.conversations === undefined ? "—" : String(row.conversations)),
+          },
+          { key: "resolution", header: "Resolution", cell: (row) => pct(row.ai_resolved_rate) },
+          { key: "escalation", header: "Escalation", cell: (row) => pct(row.escalated_rate) },
+          {
+            key: "suite",
+            header: "Test suite",
+            cell: (row) => (row.suite_status ? SUITE_LABEL[row.suite_status] ?? "—" : "—"),
+          },
+          {
+            key: "edited",
+            header: "Last edited",
+            cell: (row) => (row.last_edited_at ? formatDateTime(row.last_edited_at) : "—"),
           },
         ]}
       />
