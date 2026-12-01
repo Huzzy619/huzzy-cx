@@ -1,6 +1,6 @@
-import { HeroProductLoop } from "@/components/marketing/hero-product-loop";
+import { HeroStory } from "@/components/marketing/hero-story";
 
-/** The landing hero backdrop with a looping product illustration (ACT-50). */
+/** The landing hero backdrop with a looping product story (ACT-50). */
 export function HeroScene() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -21,7 +21,7 @@ export function HeroScene() {
       <div className="absolute inset-y-0 left-0 w-full bg-[linear-gradient(90deg,#0f181d_0%,#0f181d_30%,transparent_52%)] max-md:bg-[linear-gradient(180deg,#0f181d_0%,#0f181d_38%,rgba(15,24,29,0.72)_52%,transparent_78%)]" />
 
       {/* Full-bleed product plane — edge-to-edge, fades into the ink */}
-      <div className="absolute inset-y-[12%] right-0 w-[min(78%,920px)] max-md:inset-x-[-6%] max-md:top-[48%] max-md:bottom-[-12%] max-md:w-auto max-md:opacity-55">
+      <div className="absolute inset-y-[14%] right-0 w-[56%] max-md:hidden xl:w-[min(54%,820px)]">
         <div
           className="animate-soft-float absolute inset-0 origin-center"
           style={{
@@ -34,7 +34,7 @@ export function HeroScene() {
           }}
         >
           <div className="absolute inset-0 rounded-l-[28px] border border-white/10 bg-[#121c22]/90 shadow-[0_40px_120px_rgba(0,0,0,0.35)] backdrop-blur-sm max-md:rounded-[24px]">
-            <HeroProductLoop />
+            <HeroStory />
           </div>
         </div>
       </div>

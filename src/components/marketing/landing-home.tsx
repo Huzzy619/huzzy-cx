@@ -3,54 +3,147 @@
 import {
   ArrowRight,
   ArrowUpRight,
-  AudioLines,
-  ShieldCheck,
-  Workflow,
+  Banknote,
+  Code2,
+  CreditCard,
+  FlaskConical,
+  GitBranch,
+  Megaphone,
+  MessageCircle,
+  PhoneCall,
+  PlayCircle,
+  ShoppingBag,
+  Stethoscope,
+  Truck,
 } from "lucide-react";
 import Link from "next/link";
 
+import { useScene } from "@/components/marketing/anime/use-scene";
+import { FactsBand } from "@/components/marketing/facts-band";
 import { HeroScene } from "@/components/marketing/hero-scene";
+import { HeroStory } from "@/components/marketing/hero-story";
+import { LoopDiagram } from "@/components/marketing/loop-diagram";
 import { Reveal } from "@/components/marketing/reveal";
+import { ApprovalScene, InterventionScene, PublishGateScene } from "@/components/marketing/scenes/proof-scenes";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 
-const pillars = [
+/**
+ * Show, don't tell: each section is one headline, at most one line, and a scene that carries the
+ * meaning. ACT-53: every scene and line maps to a shipped console feature.
+ */
+
+const proofs = [
   {
-    number: "01",
-    icon: AudioLines,
-    title: "Agents that resolve",
-    text: "Specialized AI agents handle real CX work on voice—and WhatsApp—with gated tools and live context.",
-    link: "Explore voice AI",
-    href: "/platform/voice-ai",
+    eyebrow: "TEST SUITES",
+    title: "Nothing ships",
+    emphasis: "untested.",
+    line: "If a critical test fails, the draft can't go live.",
+    href: "/product#studio",
+    Scene: PublishGateScene,
   },
   {
-    number: "02",
-    icon: Workflow,
-    title: "Outcomes, not answers",
-    text: "Orchestrate lookups, workflows, and handoffs so conversations end in resolved work—not fluent dead ends.",
-    link: "Explore workflows",
-    href: "/platform/workflows",
+    eyebrow: "LIVE SUPERVISION",
+    title: "Step in without",
+    emphasis: "hanging up.",
+    line: "Who hears whom is enforced in the audio, not just the screen.",
+    href: "/product#operations",
+    Scene: InterventionScene,
   },
   {
-    number: "03",
-    icon: ShieldCheck,
-    title: "Humans when it matters",
-    text: "Escalation, approvals, and supervision stay in the loop. People oversee the fleet—they are not the default queue.",
-    link: "See the platform",
-    href: "/product",
+    eyebrow: "HIGH-RISK ACTIONS",
+    title: "No one approves",
+    emphasis: "their own request.",
+    line: "Refunds and reversals wait for a second person.",
+    href: "/solutions/fintech",
+    Scene: ApprovalScene,
   },
 ];
+
+const capabilities = [
+  { icon: Megaphone, title: "Outbound campaigns", line: "CSV checks, consent and contact hours.", href: "/product#campaigns" },
+  { icon: PlayCircle, title: "Replay", line: "Every turn and tool call on one timeline.", href: "/product#quality" },
+  { icon: FlaskConical, title: "Automatic QA", line: "Scores linked to the moment they came from.", href: "/product#quality" },
+  { icon: GitBranch, title: "Workflow canvas", line: "Visual journeys with a diff before publish.", href: "/product#workflows" },
+  { icon: MessageCircle, title: "WhatsApp", line: "Same desk as voice, 24-hour window enforced.", href: "/product#operations" },
+  { icon: PhoneCall, title: "Your telephony", line: "Your SIP trunk or Twilio numbers.", href: "/integrations" },
+  { icon: Code2, title: "API and webhooks", line: "Scoped keys and signed webhooks, every plan.", href: "/resources" },
+  { icon: Banknote, title: "Priced in naira", line: "NGN plans and cost estimates up front.", href: "/pricing" },
+];
+
+const templates = [
+  { icon: CreditCard, title: "Card block", industry: "Fintech" },
+  { icon: Truck, title: "Delivery status", industry: "Logistics" },
+  { icon: Stethoscope, title: "Appointments", industry: "Healthcare" },
+  { icon: ShoppingBag, title: "Order status", industry: "Retail" },
+];
+
+function Eyebrow({ n, children }: { n: string; children: React.ReactNode }) {
+  return (
+    <p className="text-muted-foreground text-[11px] font-semibold tracking-[0.16em]">
+      <span className="text-brand mr-2">{n}</span> {children}
+    </p>
+  );
+}
+
+function H2({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <h2
+      className={`font-display mt-4 text-[clamp(1.9rem,3.6vw,2.9rem)] leading-[1.08] font-bold tracking-[-0.035em] ${className}`}
+    >
+      {children}
+    </h2>
+  );
+}
+
+/** Template chips take turns lighting up: "pick one and go". */
+function TemplateChips() {
+  const ref = useScene(({ $, timeline }) => {
+    const tl = timeline({ loopDelay: 0 });
+    const glows = $("[data-anim=tglow]");
+    tl.set(glows, { opacity: 0 }, 0);
+    glows.forEach((g, i) => {
+      tl.add(g, { opacity: [0, 1], duration: 300 }, i * 1100);
+      tl.add(g, { opacity: [1, 0], duration: 300 }, i * 1100 + 900);
+    });
+    return tl;
+  });
+  return (
+    <div ref={ref} className="grid grid-cols-2 gap-3">
+      {templates.map(({ icon: Icon, title, industry }) => (
+        <div
+          key={title}
+          className="bg-background relative flex items-center gap-3 overflow-hidden rounded-2xl border border-border p-4 sm:p-5"
+        >
+          <span
+            data-anim="tglow"
+            aria-hidden
+            className="border-brand/60 bg-brand/5 pointer-events-none absolute inset-0 rounded-2xl border-2 opacity-0"
+          />
+          <span className="bg-brand/10 text-brand relative grid size-10 shrink-0 place-items-center rounded-xl">
+            <Icon size={18} />
+          </span>
+          <span className="relative min-w-0">
+            <span className="text-muted-foreground block text-[11px] font-semibold tracking-wide uppercase">
+              {industry}
+            </span>
+            <span className="font-display block truncate font-semibold tracking-tight">{title}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function LandingHome() {
   return (
     <>
       <SiteHeader overlay />
       <main>
-        {/* Hero — one composition: brand, headline, line, CTAs, full-bleed product plane */}
+        {/* Hero */}
         <section className="relative isolate min-h-svh overflow-hidden bg-[#0f181d] text-white">
           <HeroScene />
-
           <div className="relative z-10 mx-auto flex min-h-svh w-full max-w-[1440px] flex-col justify-center px-[5%] py-28 lg:px-[7%]">
             <div className="max-w-xl max-md:relative max-md:z-10">
               <p
@@ -62,30 +155,25 @@ export function LandingHome() {
                   cx
                 </span>
               </p>
-
               <h1
                 className="animate-reveal-up font-display text-[clamp(2.15rem,5vw,3.6rem)] leading-[1.05] font-bold tracking-[-0.035em]"
                 style={{ animationDelay: "140ms" }}
               >
-                AI agents that{" "}
-                <em className="text-brand not-italic">do the work.</em>
+                AI agents that <em className="text-brand not-italic">do the work.</em>
               </h1>
-
               <p
-                className="animate-reveal-up mt-5 max-w-md text-[15px] leading-relaxed text-white/68"
+                className="animate-reveal-up mt-5 max-w-md text-[15px] leading-relaxed text-white/70"
                 style={{ animationDelay: "240ms" }}
               >
-                The agentic CX platform for enterprise ops—compose specialized agents that resolve
-                customer work, with humans for escalation and oversight.
+                Voice and WhatsApp agents you can test, supervise and trust with real customers.
               </p>
-
               <div
                 className="animate-reveal-up mt-9 flex flex-wrap items-center gap-3"
                 style={{ animationDelay: "340ms" }}
               >
                 <Button asChild variant="brand" size="lg">
-                  <Link href="/contact">
-                    Let&apos;s talk <ArrowUpRight size={16} />
+                  <Link href="/register">
+                    Start free <ArrowUpRight size={16} />
                   </Link>
                 </Button>
                 <Button
@@ -94,128 +182,130 @@ export function LandingHome() {
                   size="lg"
                   className="text-white/80 hover:bg-white/10 hover:text-white"
                 >
-                  <Link href="/product">
-                    Meet Kora <ArrowRight size={16} />
+                  <Link href="/contact">
+                    Talk to our team <ArrowRight size={16} />
                   </Link>
                 </Button>
               </div>
+              {/* Below md the story sits under the copy instead of behind it. */}
+              <div className="mt-10 overflow-hidden rounded-2xl border border-white/10 bg-[#121c22] md:hidden">
+                <HeroStory cy="hero-story-mobile" />
+              </div>
             </div>
           </div>
-
-          {/* Soft bottom fade into next section */}
           <div
             aria-hidden
             className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background to-transparent"
           />
         </section>
 
-        <section
-          id="approach"
-          className="mx-auto max-w-[1440px] px-[5%] py-20 lg:px-[7%] lg:py-28"
-        >
+        {/* 01 — The loop */}
+        <section id="approach" className="mx-auto max-w-[1440px] px-[5%] py-20 lg:px-[7%] lg:py-28">
           <Reveal>
-            <p className="text-muted-foreground text-[11px] font-semibold tracking-[0.16em]">
-              <span className="text-brand mr-2">02</span> ONE PLATFORM
-            </p>
-            <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-              <h2 className="font-display max-w-lg text-[clamp(1.85rem,3.5vw,2.75rem)] leading-tight font-bold tracking-[-0.03em]">
-                Agents execute. Humans{" "}
-                <em className="text-brand not-italic">escalate.</em>
-              </h2>
-              <p className="text-muted-foreground max-w-sm text-sm leading-relaxed">
-                One platform for specialized agents, real channels, gated tools, and supervised
-                handoffs—built for African enterprise realities.
-              </p>
-            </div>
+            <Eyebrow n="01">THE FULL LOOP</Eyebrow>
+            <H2 className="max-w-2xl">
+              Most tools stop at the call. <em className="text-brand not-italic">Kora doesn&apos;t.</em>
+            </H2>
           </Reveal>
+          <LoopDiagram />
+        </section>
 
-          <div className="mt-14 grid gap-10 md:grid-cols-3 md:gap-8">
-            {pillars.map(({ number, icon: Icon, title, text, link, href }, index) => (
-              <Reveal key={number} delayMs={index * 90}>
-                <article className="group border-t border-border pt-6">
-                  <div className="mb-5 flex items-center justify-between">
-                    <span className="text-muted-foreground font-mono text-xs">{number}</span>
-                    <span className="bg-brand/10 text-brand grid size-9 place-items-center rounded-lg transition-transform duration-300 group-hover:-translate-y-0.5">
-                      <Icon size={18} strokeWidth={1.7} />
-                    </span>
-                  </div>
-                  <h3 className="font-display text-xl font-semibold tracking-[-0.02em]">{title}</h3>
-                  <p className="text-muted-foreground mt-3 text-sm leading-relaxed">{text}</p>
+        {/* 02–04 — Proof scenes */}
+        <section className="border-y border-border bg-muted/40">
+          <div className="mx-auto max-w-[1440px] space-y-20 px-[5%] py-20 lg:space-y-28 lg:px-[7%] lg:py-28">
+            {proofs.map(({ eyebrow, title, emphasis, line, href, Scene }, i) => (
+              <div
+                key={eyebrow}
+                className={`grid items-center gap-10 lg:gap-16 ${
+                  i % 2 === 1
+                    ? "lg:grid-cols-[1fr_0.85fr] lg:[&>*:first-child]:order-2"
+                    : "lg:grid-cols-[0.85fr_1fr]"
+                }`}
+              >
+                <Reveal>
+                  <Eyebrow n={`0${i + 2}`}>{eyebrow}</Eyebrow>
+                  <H2>
+                    {title} <em className="text-brand not-italic">{emphasis}</em>
+                  </H2>
+                  <p className="text-muted-foreground mt-4 max-w-sm text-[15px] leading-relaxed">{line}</p>
                   <Link
                     href={href}
-                    className="text-brand mt-5 inline-flex items-center gap-1.5 text-sm font-semibold transition-colors hover:opacity-80"
+                    className="text-brand-text mt-5 inline-flex items-center gap-1.5 text-sm font-semibold"
                   >
-                    {link} <ArrowUpRight size={15} />
+                    See how <ArrowRight size={14} />
                   </Link>
-                </article>
-              </Reveal>
+                </Reveal>
+                <Scene />
+              </div>
             ))}
           </div>
         </section>
 
-        <section className="border-y border-border bg-muted/40">
-          <div className="mx-auto grid max-w-[1440px] items-center gap-12 px-[5%] py-20 lg:grid-cols-2 lg:gap-16 lg:px-[7%] lg:py-28">
-            <Reveal>
-              <div className="relative overflow-hidden rounded-2xl bg-[#121c22] p-8 text-white sm:p-10">
-                <div
-                  aria-hidden
-                  className="animate-drift bg-brand/25 absolute -top-16 -right-16 size-52 rounded-full blur-3xl"
-                />
-                <div className="relative">
-                  <div className="mb-8 flex items-center justify-between text-[11px] font-semibold tracking-[0.12em] text-white/50">
-                    <span>A CUSTOMER MOMENT</span>
-                    <span className="text-brand inline-flex items-center gap-2">
-                      <i className="bg-brand size-1.5 animate-pulse rounded-full" />
-                      IN PROGRESS
-                    </span>
-                  </div>
-                  <p className="font-display text-brand mb-2 text-5xl leading-none">&ldquo;</p>
-                  <p className="font-display text-xl leading-snug font-medium tracking-[-0.02em] sm:text-2xl">
-                    I need to move my payment date. Things are a little tight this month.
-                  </p>
-                  <div className="my-6 h-px bg-white/10" />
-                  <p className="text-sm font-semibold">Agent resolves with gated tools.</p>
-                  <p className="mt-0.5 text-xs text-white/55">
-                    Identity verified · authoritative lookup · outcome ready
-                  </p>
-                  <div className="mt-6 flex h-10 items-end gap-1">
-                    {Array.from({ length: 16 }).map((_, i) => (
-                      <span
-                        key={i}
-                        className="animate-wave-live w-1 origin-bottom rounded-full bg-brand/70"
-                        style={{
-                          height: `${12 + ((i * 29) % 28)}px`,
-                          animationDelay: `${(i % 6) * 0.09}s`,
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </Reveal>
+        {/* Facts */}
+        <section className="mx-auto max-w-[1440px] px-[5%] py-20 lg:px-[7%] lg:py-24">
+          <FactsBand />
+        </section>
 
-            <Reveal delayMs={120}>
-              <p className="text-muted-foreground text-[11px] font-semibold tracking-[0.16em]">
-                <span className="text-brand mr-2">03</span> OUTCOMES, WITH CONTROLS
-              </p>
-              <h2 className="font-display mt-4 text-[clamp(1.85rem,3.5vw,2.75rem)] leading-tight font-bold tracking-[-0.03em]">
-                Resolution starts with{" "}
-                <em className="text-brand not-italic">execution.</em>
-              </h2>
-              <p className="text-muted-foreground mt-5 max-w-md text-sm leading-relaxed">
-                Especially when the request is sensitive. Specialized agents verify identity, call
-                enterprise tools under policy, and escalate to a person only when the work needs one.
-              </p>
-              <Link
-                href="/solutions/fintech"
-                className="hover:border-brand hover:text-brand mt-6 inline-flex items-center gap-2 border-b border-border pb-1 text-sm font-semibold transition-colors"
-              >
-                A more considered approach to fintech <ArrowRight size={16} />
-              </Link>
+        {/* 05 — Capabilities: titles only, a line on hover/focus */}
+        <section id="platform" className="border-t border-border">
+          <div className="mx-auto max-w-[1440px] px-[5%] py-20 lg:px-[7%] lg:py-28">
+            <Reveal>
+              <Eyebrow n="05">ALSO IN THE BOX</Eyebrow>
+              <H2 className="max-w-xl">
+                One workspace for the <em className="text-brand not-italic">whole operation.</em>
+              </H2>
             </Reveal>
+            <div className="mt-12 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {capabilities.map(({ icon: Icon, title, line, href }, i) => (
+                <Reveal key={title} delayMs={(i % 4) * 60}>
+                  <Link
+                    href={href}
+                    className="group hover:border-brand/50 focus-visible:border-brand/50 relative flex h-full min-h-32 flex-col justify-between overflow-hidden rounded-2xl border border-border p-4 transition-colors sm:p-5 lg:min-h-40"
+                  >
+                    <span className="bg-brand/10 text-brand grid size-10 place-items-center rounded-xl transition-transform duration-300 group-hover:rotate-[-6deg]">
+                      <Icon size={18} strokeWidth={1.8} />
+                    </span>
+                    <span className="mt-4 transition-transform duration-300 lg:group-hover:-translate-y-6 lg:group-focus-visible:-translate-y-6">
+                      <span className="font-display flex items-center justify-between gap-2 text-[15px] font-semibold tracking-tight">
+                        {title}
+                        <ArrowRight
+                          size={14}
+                          className="text-brand-text shrink-0 transition-transform group-hover:translate-x-0.5"
+                        />
+                      </span>
+                    </span>
+                    <span className="text-muted-foreground absolute inset-x-5 bottom-4 hidden translate-y-2 text-[13px] leading-snug opacity-0 transition-[opacity,transform] duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 lg:block">
+                      {line}
+                    </span>
+                  </Link>
+                </Reveal>
+              ))}
+            </div>
           </div>
         </section>
 
+        {/* 06 — Templates */}
+        <section className="border-y border-border bg-muted/40">
+          <div className="mx-auto grid max-w-[1440px] items-center gap-10 px-[5%] py-20 lg:grid-cols-[1fr_1.2fr] lg:gap-16 lg:px-[7%] lg:py-24">
+            <Reveal>
+              <Eyebrow n="06">START FROM A TEMPLATE</Eyebrow>
+              <H2>
+                A working agent <em className="text-brand not-italic">in minutes.</em>
+              </H2>
+              <p className="text-muted-foreground mt-4 max-w-sm text-[15px] leading-relaxed">
+                Pick one, talk to it in your browser, then make it yours.
+              </p>
+              <Button asChild variant="brand" size="lg" className="mt-7">
+                <Link href="/register">
+                  Start free <ArrowUpRight size={16} />
+                </Link>
+              </Button>
+            </Reveal>
+            <TemplateChips />
+          </div>
+        </section>
+
+        {/* CTA */}
         <section className="relative overflow-hidden bg-[#0f181d] text-white">
           <div
             aria-hidden
@@ -223,20 +313,16 @@ export function LandingHome() {
           />
           <div className="relative mx-auto max-w-[1440px] px-[5%] py-24 text-center lg:px-[7%] lg:py-32">
             <Reveal>
-              <p className="text-[11px] font-semibold tracking-[0.16em] text-white/75">
-                <span className="text-brand mr-2">04</span> START A CONVERSATION
-              </p>
-              <h2 className="font-display mx-auto mt-5 max-w-2xl text-[clamp(1.9rem,4vw,3rem)] leading-tight font-bold tracking-[-0.03em]">
+              <h2 className="font-display mx-auto max-w-2xl text-[clamp(1.9rem,4vw,3rem)] leading-tight font-bold tracking-[-0.03em]">
                 Let&apos;s make your <em className="text-brand not-italic">next move</em> a good one.
               </h2>
-              <p className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-white/65">
-                Tell us which CX work your agents should resolve first—and where humans must stay
-                in the loop.
+              <p className="mx-auto mt-4 max-w-md text-[15px] text-white/70">
+                Build your first agent today, or talk it through with us.
               </p>
               <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                 <Button asChild variant="brand" size="lg">
-                  <Link href="/contact">
-                    Book a conversation <ArrowUpRight size={16} />
+                  <Link href="/register">
+                    Start free <ArrowUpRight size={16} />
                   </Link>
                 </Button>
                 <Button
@@ -245,12 +331,9 @@ export function LandingHome() {
                   size="lg"
                   className="text-white/80 hover:bg-white/10 hover:text-white"
                 >
-                  <Link href="/login">Log in</Link>
+                  <Link href="/contact">Book a conversation</Link>
                 </Button>
               </div>
-              <p className="mt-8 text-[11px] font-semibold tracking-[0.14em] text-white/40">
-                NO DECK REQUIRED. JUST A GOOD PLACE TO START.
-              </p>
             </Reveal>
           </div>
         </section>
