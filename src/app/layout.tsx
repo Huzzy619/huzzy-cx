@@ -25,6 +25,9 @@ export const metadata: Metadata = {
   description:
     "Bring voice AI, people, and workflows together to deliver thoughtful customer operations at scale.",
   icons: { icon: "/kora-mark.svg" },
+  // The site ships its own dark theme. This tells the Dark Reader extension not to restyle it:
+  // its injected data-darkreader-* attributes cause React hydration mismatches and distort brand colours.
+  other: { "darkreader-lock": "lock" },
 };
 
 export default function RootLayout({
