@@ -103,9 +103,19 @@ let accessToken: string | null = null;
 let organisationId: string | null = null;
 let refreshInFlight: Promise<TokenResponse | null> | null = null;
 
+const accessTokenListeners = new Set<(token: string | null) => void>();
+
 export function setAccessToken(token: string | null) {
+  const changed = token !== accessToken;
   accessToken = token;
   if (!token) organisationId = null;
+  if (changed) accessTokenListeners.forEach((listener) => listener(token));
+}
+
+/** Notified whenever the access token changes (login, refresh, logout). Returns the unsubscribe function. */
+export function onAccessTokenChange(listener: (token: string | null) => void): () => void {
+  accessTokenListeners.add(listener);
+  return () => accessTokenListeners.delete(listener);
 }
 
 export function getAccessToken() {

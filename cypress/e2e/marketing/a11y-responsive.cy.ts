@@ -17,7 +17,7 @@ describe("Marketing at 360 px", () => {
     });
   });
 
-  it("the hero illustration holds still with reduced motion", () => {
+  it("the hero story holds its final frame with reduced motion", () => {
     cy.visit("/", {
       onBeforeLoad(win) {
         const original = win.matchMedia.bind(win);
@@ -27,10 +27,15 @@ describe("Marketing at 360 px", () => {
             : original(query);
       },
     });
-    cy.get('[data-cy="hero-product-loop"]').should("have.attr", "data-scene", "call");
-    cy.wait(5000);
-    cy.get('[data-cy="hero-product-loop"]').should("have.attr", "data-scene", "call");
-    cy.contains('[role="tab"]', "Escalation").click({ force: true });
-    cy.get('[data-cy="hero-product-loop"]').should("have.attr", "data-scene", "escalation");
+    // The story shows its final, fully explained frame and does not move.
+    cy.get('[data-cy="hero-story"]').should("have.attr", "data-state", "final");
+    cy.get('[data-cy="hero-story"]').should("have.attr", "data-beat", "score");
+    cy.wait(3000);
+    cy.get('[data-cy="hero-story"]').should("have.attr", "data-beat", "score");
+    cy.get('[data-cy="hero-story"]').within(() => {
+      cy.contains("Ama took the call").should("be.visible");
+      cy.contains("Supervisor whispering to Ama").should("be.visible");
+      cy.contains("Quality 92").should("be.visible");
+    });
   });
 });

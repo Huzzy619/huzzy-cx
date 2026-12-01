@@ -37,7 +37,7 @@ const journeys = [
   },
   {
     title: "Card dispute",
-    steps: ["Case framed clearly", "Evidence prompts ready", "Four-eyes path available"],
+    steps: ["Case framed clearly", "Evidence prompts ready", "Refund waits for a second approver"],
   },
   {
     title: "Account access",
