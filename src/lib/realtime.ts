@@ -19,6 +19,7 @@ export type FrameType =
   | "offer.created"
   | "offer.cancelled"
   | "offer.expired"
+  | "call.ring_cancelled"
   | "summary.ready"
   | "notification.toast"
   | "interaction.updated"

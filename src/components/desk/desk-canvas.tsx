@@ -76,12 +76,8 @@ export function DeskCanvas() {
   const [wrapError, setWrapError] = useState("");
   const [transferOpen, setTransferOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [expiredNotice, setExpiredNotice] = useState("");
-  useEffect(() => {
-    if (!expiredNotice) return;
-    const timer = window.setTimeout(() => setExpiredNotice(""), 10000);
-    return () => window.clearTimeout(timer);
-  }, [expiredNotice]);
+  const [expiredNotice, setExpiredNotice] = useTimedNotice();
+  const [phoneNotice, setPhoneNotice] = useTimedNotice();
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
   // A supervisor intervening on this call (S26 · INT-81). Set only from server frames.
@@ -161,20 +157,26 @@ export function DeskCanvas() {
       void refreshOffers();
       ringForOffer();
     });
-    const cancelled = subscribe("offer.cancelled", (payload) => {
+    const cancelled = subscribe("offer.cancelled", () => void refreshOffers());
+    // Timeouts arrive as their own frame (MOB-BE-22). An offer that ran out is an
+    // amber notice, never a success (INT-62).
+    const expired = subscribe("offer.expired", () => {
       void refreshOffers();
-      // An offer that ran out is an amber notice, never a success (INT-62).
-      if (payload.reason === "timeout") setExpiredNotice("An offer timed out and went back to the queue.");
+      setExpiredNotice("An offer timed out and went back to the queue.");
     });
-    const expired = subscribe("offer.expired", () => void refreshOffers());
+    // A voice offer answered on the agent's phone (MOB-WEB-04, M08).
+    const ringCancelled = subscribe("call.ring_cancelled", (payload) => {
+      if (payload.answered_on === "phone") setPhoneNotice("Answered on your phone.");
+    });
     const reconnected = onReconnect(() => void refreshOffers());
     return () => {
       created();
       cancelled();
       expired();
+      ringCancelled();
       reconnected();
     };
-  }, [refreshOffers]);
+  }, [refreshOffers, setExpiredNotice, setPhoneNotice]);
 
   activeInteractionRef.current = active?.interactionId;
   useEffect(() => {
@@ -374,6 +376,11 @@ export function DeskCanvas() {
           {expiredNotice}
         </p>
       ) : null}
+      {phoneNotice ? (
+        <p data-cy="answered-on-phone-notice" role="status" className="border-info/40 bg-info-bg text-info rounded-lg border px-3 py-2 text-sm">
+          {phoneNotice}
+        </p>
+      ) : null}
       {supervisorMode && active ? (
         <p data-cy="agent-intervention-strip" data-mode={supervisorMode} role="status" className={cn("rounded-lg border px-3 py-2 text-sm font-medium", MODE_TONE[supervisorMode])}>
           {agentAudienceCopy(supervisorMode)}
@@ -475,4 +482,15 @@ export function DeskCanvas() {
       {toast ? <Toast message={toast} onDismiss={() => setToast("")} /> : null}
     </div>
   );
+}
+
+/** A short message that clears itself after 10 seconds. */
+function useTimedNotice() {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (!text) return;
+    const timer = window.setTimeout(() => setText(""), 10000);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  return [text, setText] as const;
 }

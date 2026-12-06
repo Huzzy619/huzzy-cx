@@ -2,7 +2,7 @@
 
 import { requestOfferNotifications } from "@/lib/offer-alert";
 import { toast } from "sonner";
-import { Check, ChevronDown, Info } from "lucide-react";
+import { Check, ChevronDown, Info, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -11,6 +11,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ApiError, tenantApi } from "@/lib/api";
@@ -23,6 +25,17 @@ const options = [
   { value: "after_call_work", label: "After call" },
   { value: "offline", label: "Offline" },
 ] as const;
+
+/** A device where offers ring for this agent (API `RingSurfaceOut`, MOB-WEB-03). */
+type Surface = { id: string; kind: "web" | "mobile"; name: string; push: boolean; current: boolean };
+type PresenceRead = { status: string; surfaces?: Surface[] };
+
+/** "iPhone 16 (by notification)" for the other places that ring, never this tab. */
+export function otherSurfaces(surfaces: Surface[] | undefined): string[] {
+  return (surfaces ?? [])
+    .filter((surface) => !surface.current)
+    .map((surface) => (surface.kind === "mobile" && surface.push ? `${surface.name} (by notification)` : surface.name));
+}
 
 const dots: Record<string, string> = {
   available: "bg-verified",
@@ -42,6 +55,10 @@ export function AgentControls({ placement = "page" }: { placement?: "header" | "
   const [error, setError] = useState("");
   // Owners/admins have no desk profile; once the API says so, stop pinging it.
   const [noProfile, setNoProfile] = useState(false);
+  const [surfaces, setSurfaces] = useState<Surface[]>([]);
+  const seen = (read: PresenceRead | undefined) => {
+    if (read && Array.isArray(read.surfaces)) setSurfaces(read.surfaces);
+  };
 
   useEffect(() => {
     if (noProfile) return;
@@ -53,7 +70,9 @@ export function AgentControls({ placement = "page" }: { placement?: "header" | "
         method: "POST",
         body: JSON.stringify({ ttl_seconds: 30 }),
       }).catch(stopOn);
-      void tenantApi("/agents/presence/heartbeat", { method: "POST" }).catch(stopOn);
+      void tenantApi<PresenceRead>("/agents/presence/heartbeat", { method: "POST" })
+        .then(seen)
+        .catch(stopOn);
     };
     beat();
     const timer = window.setInterval(beat, 20000);
@@ -66,10 +85,12 @@ export function AgentControls({ placement = "page" }: { placement?: "header" | "
     const previous = status;
     setStatus(next);
     try {
-      await tenantApi("/agents/presence", {
-        method: "PUT",
-        body: JSON.stringify({ status: next }),
-      });
+      seen(
+        await tenantApi<PresenceRead>("/agents/presence", {
+          method: "PUT",
+          body: JSON.stringify({ status: next }),
+        }),
+      );
     } catch (caught) {
       setStatus(previous);
       if (caught instanceof ApiError && /no agent profile/i.test(caught.message)) {
@@ -86,6 +107,7 @@ export function AgentControls({ placement = "page" }: { placement?: "header" | "
   }
 
   const current = options.find((option) => option.value === status) ?? options[4];
+  const elsewhere = status === "offline" ? [] : otherSurfaces(surfaces);
 
   if (inHeader && noProfile) {
     return (
@@ -117,6 +139,15 @@ export function AgentControls({ placement = "page" }: { placement?: "header" | "
               {status === option.value ? <Check size={13} /> : null}
             </DropdownMenuItem>
           ))}
+          {elsewhere.length ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel data-cy="presence-surfaces" className="text-muted-foreground flex max-w-56 gap-2 text-xs font-normal">
+                <Smartphone size={13} className="mt-0.5 shrink-0" aria-hidden />
+                <span>Offers also ring on {elsewhere.join(", ")}</span>
+              </DropdownMenuLabel>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       {error ? <p role="alert" className="max-w-xs text-right text-xs text-critical">{error}</p> : null}

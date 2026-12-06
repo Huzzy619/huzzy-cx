@@ -44,4 +44,16 @@ describe("Desk · offer card", () => {
       cy.get('[data-cy="offer-expired-notice"]', { timeout: 8000 }).should("contain", "timed out").and("have.class", "text-degraded");
     });
   });
+
+  it("a call answered on the agent's phone says so on the web desk (M08)", () => {
+    cy.loginSession("agent").then((agent) => {
+      cy.visitApp("/app/workspace/omnichannel");
+      available();
+      cy.seedDeskOffer(agent).then((offer) => {
+        cy.get('[data-cy="desk-offer"]').should("have.length.at.least", 1);
+        cy.task("db:sendRingCancelled", { organisationId: agent.organisationId, assignmentId: offer.assignment_id, answeredOn: "phone" });
+      });
+      cy.get('[data-cy="answered-on-phone-notice"]', { timeout: 8000 }).should("contain", "Answered on your phone");
+    });
+  });
 });

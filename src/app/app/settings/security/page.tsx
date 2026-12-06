@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { Toast } from "@/components/action-dialog";
+import { DeviceSessions } from "@/components/device-sessions";
 import { PageHeader } from "@/components/page-header";
 import { PasswordField } from "@/components/password-field";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
@@ -18,6 +19,9 @@ import { useSessionStore } from "@/stores/session";
 type Preferences = {
   sms_opt_out: boolean;
   email_opt_out: boolean;
+  push_opt_out: boolean;
+  lock_screen_details: boolean;
+  push_devices: number;
   quiet_start: string | null;
   quiet_end: string | null;
 };
@@ -137,6 +141,7 @@ export default function SecurityPage() {
             </Button>
           </CardContent>
         </Card>
+        <DeviceSessions onNotice={setToast} />
         </div>
         <Card>
           <CardHeader>
@@ -184,6 +189,43 @@ export default function SecurityPage() {
                     onCheckedChange={(checked) =>
                       void savePreferences({ ...prefs, sms_opt_out: checked })
                     }
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <span>
+                    Mobile push opt-out
+                    {prefs.push_devices === 0 ? (
+                      <span
+                        className="block text-xs text-muted-foreground"
+                        data-cy="push-no-devices"
+                      >
+                        No mobile devices registered
+                      </span>
+                    ) : null}
+                  </span>
+                  <Switch
+                    checked={prefs.push_opt_out}
+                    disabled={preferencesSaving}
+                    onCheckedChange={(checked) =>
+                      void savePreferences({ ...prefs, push_opt_out: checked })
+                    }
+                    data-cy="pref-push-opt-out"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <span>
+                    Show details on lock screen
+                    <span className="block text-xs text-muted-foreground">
+                      Off: phone notifications say only what kind they are.
+                    </span>
+                  </span>
+                  <Switch
+                    checked={prefs.lock_screen_details}
+                    disabled={preferencesSaving}
+                    onCheckedChange={(checked) =>
+                      void savePreferences({ ...prefs, lock_screen_details: checked })
+                    }
+                    data-cy="pref-lock-screen-details"
                   />
                 </label>
                 <div className="space-y-1.5">

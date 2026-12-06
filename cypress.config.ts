@@ -905,6 +905,28 @@ row, _ = Queue.objects.get_or_create(organisation_id=${JSON.stringify(args.organ
 print(row.id)`),
           );
         },
+        /** M08: the server tells the desk a ringing voice offer stopped (answered on a phone, declined…). */
+        "db:sendRingCancelled"(args: { organisationId: string; assignmentId: string; answeredOn: string | null }) {
+          const script = `
+from asgiref.sync import async_to_sync
+from apps.interactions.models import InteractionAssignment
+from apps.routing.screen_pop import publish_workspace_frame
+assignment = InteractionAssignment.objects.get(pk=${JSON.stringify(args.assignmentId)})
+async_to_sync(publish_workspace_frame)(
+    organisation_id=${JSON.stringify(args.organisationId)},
+    agent_id=assignment.agent_id,
+    frame="call.ring_cancelled",
+    payload={
+        "assignment_id": str(assignment.pk),
+        "interaction_id": str(assignment.interaction_id),
+        "reason": "accepted",
+        "answered_on": ${args.answeredOn ? JSON.stringify(args.answeredOn) : "None"},
+    },
+)
+print("ok")
+`;
+          return lastLine(djangoShell(script));
+        },
         "db:expireStaleOffers"() {
           return lastLine(
             djangoShell("from asgiref.sync import async_to_sync\nfrom apps.routing.services.desk import expire_stale_offers\nprint(async_to_sync(expire_stale_offers)())"),

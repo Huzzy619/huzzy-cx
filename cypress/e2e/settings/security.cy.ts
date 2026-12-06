@@ -37,4 +37,16 @@ describe("Settings · Security", () => {
       }
     });
   });
+
+  it("shows mobile push with no devices registered and saves the push opt-out", () => {
+    cy.apiRegister({ fullName: "Cypress Push Owner" }).then((account) => {
+      cy.loginSession("owner", { email: account.email, password: account.password });
+      cy.intercept("PUT", "**/notifications/preferences").as("savePrefs");
+      cy.visitApp("/app/settings/security");
+      cy.get("[data-cy=push-no-devices]").should("contain.text", "No mobile devices registered");
+      cy.get("[data-cy=pref-push-opt-out]").click();
+      cy.wait("@savePrefs").its("response.body.push_opt_out").should("eq", true);
+      cy.get("[data-cy=pref-lock-screen-details]").should("have.attr", "aria-checked", "false");
+    });
+  });
 });

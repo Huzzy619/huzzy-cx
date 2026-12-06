@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/console/list-shell";
 import { ApiError, tenantApi } from "@/lib/api";
-import { formatMoney, humanize } from "@/lib/format";
+import { formatDateTime, formatMoney, humanize } from "@/lib/format";
 import { roleLabel } from "@/lib/roles";
 import { useSessionStore } from "@/stores/session";
 
@@ -25,9 +25,36 @@ type Summary = { executive_summary?: string; summary?: string };
 
 type ActionDecision = {
   approver_id: string;
+  approver_name?: string;
   role: string;
   decision: string;
+  decided_at?: string | null;
+  reason?: string;
+  channel?: string;
+  step_up_method?: string;
 };
+
+// Where a decision was made and how the person confirmed it (mobile M10).
+const CHANNEL_LABEL: Record<string, string> = {
+  web: "on the web",
+  app: "in the phone app",
+  notification: "from a phone notification",
+};
+const STEP_UP_LABEL: Record<string, string> = {
+  biometric: "confirmed with Face ID or fingerprint",
+  device_passcode: "confirmed with the phone passcode",
+  device_unlock: "phone unlocked",
+};
+
+function decisionLine(item: ActionDecision): string {
+  const who = item.approver_name || roleLabel(item.role);
+  const how = [
+    item.channel ? CHANNEL_LABEL[item.channel] : null,
+    item.step_up_method ? STEP_UP_LABEL[item.step_up_method] : null,
+    item.decided_at ? formatDateTime(item.decided_at) : null,
+  ].filter(Boolean);
+  return `${humanize(item.decision)} by ${who} (${roleLabel(item.role)})${how.length ? ` · ${how.join(" · ")}` : ""}`;
+}
 
 type ActionDetail = {
   id: string;
@@ -155,8 +182,9 @@ export default function ApprovalDetailPage() {
               </p>
               <ul className="space-y-1 text-sm">
                 {row.decisions.map((item) => (
-                  <li key={`${item.approver_id}-${item.role}`}>
-                    {roleLabel(item.role)}: {humanize(item.decision)}
+                  <li key={`${item.approver_id}-${item.role}`} data-testid="approval-decision">
+                    {decisionLine(item)}
+                    {item.reason ? <span className="text-muted-foreground"> — “{item.reason}”</span> : null}
                   </li>
                 ))}
               </ul>

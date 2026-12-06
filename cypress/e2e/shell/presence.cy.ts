@@ -20,4 +20,25 @@ describe("Shell · presence in the header", () => {
       cy.get('header [data-cy="presence-select"]').should("not.exist");
     });
   });
+
+  it("the menu names the other devices where offers ring (MOB-WEB-03)", () => {
+    cy.loginSession("agent").then(() => {
+      cy.intercept("PUT", "**/agents/presence", (request) => {
+        request.continue((response) => {
+          response.body = {
+            ...response.body,
+            surfaces: [
+              { id: "this-tab", kind: "web", platform: "web", name: "Chrome", push: false, current: true },
+              { id: "phone", kind: "mobile", platform: "ios", name: "iPhone 16", push: true, current: false },
+            ],
+          };
+        });
+      });
+      cy.visitApp("/app/customers");
+      cy.get('header [data-cy="presence-select"]').click();
+      cy.contains('[role="menuitem"]', /^Available$/).click();
+      cy.get('header [data-cy="presence-select"]').click();
+      cy.get('[data-cy="presence-surfaces"]').should("contain", "iPhone 16 (by notification)").and("not.contain", "Chrome");
+    });
+  });
 });
